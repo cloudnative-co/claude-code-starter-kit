@@ -91,7 +91,7 @@ _awd_verify="$PROJECT_DIR/commands/verify.md"
   test_name="agent-workflow-docs: /verify defers to the skill and keeps the fallbacks"
   if _awd_has_all "$_awd_verify" \
       'verification-loop' '`quick`' '`full`' '`pre-commit`' '`pre-pr`' \
-      'Even if that template lacks these fields' \
+      'Even if that template lacks these fields, always report the commands run, each check not verified with its reason, and the residual risk.' \
       'If the skill is not available' 'INCOMPLETE' \
     && ! grep -qF 'Overall PASS/FAIL' "$_awd_verify"; then
     pass "$test_name"
@@ -110,7 +110,7 @@ _awd_impossible="$PROJECT_DIR/commands/impossible.md"
     && [[ "$(wc -l < "$_awd_impossible" | tr -d ' ')" -le 80 ]] \
     && _awd_has_all "$_awd_impossible" \
       'IMPOSSIBLE.md' '`add`' '`review`' '`resolve <ID>`' 'IMP-001' \
-      '- Goal:' '- Model:' '- Prompt summary:' '- Context:' '- Failed check:' \
+      '- Goal:' '- Model:' '- Prompt summary:' '- Context:' '- Failed check:' 'never invent output' \
       '- Cause: underspecified-goal | missing-check | model-limit | unknown' \
       '- Retry when:' '- Status: open' '- Retry log:' \
       'retried-succeeded' 'retried-failed' \

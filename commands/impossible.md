@@ -35,7 +35,7 @@ underspecified, so each entry also records what better input or check to try nex
 - Model: <model used; self-reported by the agent>
 - Prompt summary: <the request, summarized>
 - Context: <relevant files, constraints, environment>
-- Failed check: <the test, command, or review that did not pass, with its output>
+- Failed check: <the test, command, or review that did not pass, with its output; if no check existed or none was run, say so and why — never invent output>
 - Cause: underspecified-goal | missing-check | model-limit | unknown
 - Retry when: <the better input, the check to add first, or the model change to wait for>
 - Status: open
