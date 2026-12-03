@@ -28,6 +28,10 @@ Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考�
   - `commands/verify.md` は skill を参照し、skill が旧版のままでも実行したコマンド・未確認項目・残るリスクを報告する指示と、skill がない構成（`INSTALL_SKILLS=false`）では全体判定を INCOMPLETE にする指示を残した
   - **既存インストールへの影響**: `commands/verify.md` と `skills/verification-loop/SKILL.md` を改変していない環境では、次回の update で置き換わる。どちらかを改変している環境では、非対話の update（自動アップデート、`/update-kit`）ではそのファイルが更新されない。片方だけが新しくなると全体判定の語彙が旧版のものになりうるので、改変している場合はもう片方との整合を Diff で確認すること
   - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（この項目の静的検査は 6 件）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
+- **`planner` agent の出力を「完了条件が先、手順は後」の順にした**: 従来の出力は手順が 2 番目、検証が 4 番目で、完了条件の項目はなかった
+  - 出力を Done criteria（各項目に確認コマンドを示す。コマンドで確認できない項目は `[human-check]`）→ Non-goals and guardrails → Verification → Files or modules likely affected → Steps（順序や依存がある場合だけ。小さなタスクでは省略）→ Risks, assumptions, and open questions の順にした。確認コマンドは示すだけで、planner が実行できる前提にはしない
+  - `commands/plan.md` は変えていない。Claude Code には組み込みの `/plan`（plan mode に入る）があり、ユーザーレベルの `~/.claude/commands/plan.md` が組み込みより優先されるかを確認できなかったため（プリントモードでプロジェクトの `.claude/commands/plan.md` が優先されることは確認した）。planner は `/plan` 以外からも委譲されるので、planner の変更はどちらの場合も効く。そのため `/plan` の出力項目の一覧（`commands/plan.md`）と planner の出力順は一致していない
+  - **既存インストールへの影響**: `agents/planner.md` は全 profile に配布される。改変している環境では、非対話の update では更新されない。対話の update で Append を選ぶと旧版と新版の指示が 1 つのファイルに混在するので、Diff で確認してから選ぶこと
 - **`prompt-patterns` skill に「Goal-and-Check Brief」を追加**: エージェントに手順ではなく、目標（Goal）、ガードレール（Guardrails）、完了条件（Done）、確認コマンド（Check）、相談すべき条件（Escalate when）を渡すプロンプトの型。手順の順序そのものにリスクがある作業（移行、データ変更）は従来の Phase-wise Gated Plan を使う、と使い分けを書いた。skill の本文への追記なので、常時読み込まれる description / when_to_use は変わらない。`prompt-patterns/SKILL.md` を改変している環境では、非対話の update ではこの追記は反映されない
 
 ## [0.79.2] - 2026-10-08

@@ -113,6 +113,7 @@
 
 ### 設計概要
 - **着手前に確認**: 実 CLI で `/plan <小タスク>` を 1 回実行し、キットの plan.md と組み込み plan mode のどちらが起動するかを記録する。組み込みが勝つなら planner.md だけの変更に縮める。
+- **確認結果（2026-12-04、Phase 2）**: プリントモード（`claude -p`）では、プロジェクトの `.claude/commands/plan.md` が組み込みの `/plan` より優先された（`--setting-sources project` で実行）。ユーザーレベルの `~/.claude/commands/plan.md` は確認できなかった。理由は 3 つ。`--setting-sources project` ではユーザーレベルの commands が読み込まれない（`/eval list` が未導入と返った）。一時的な `CLAUDE_CONFIG_DIR` では認証が通らない。ユーザー設定を読み込み hook だけを止める実行は auto mode の分類器に拒否された。対話モードも未確認。このため設計どおり **planner.md だけの変更に縮めた**。plan.md と README の `/plan` の説明は変えていない。
 - `agents/planner.md` の Output: 1. Done criteria（項目ごとに確認コマンドを**提示**する。`permissionMode: plan` の subagent がどこまで実行できるかは未確認なので、実行は前提にしない。確認できない項目は `[human-check]`）→ 2. Non-goals / guardrails → 3. Verification → 4. Files likely affected → 5. Steps（小さいタスクでは省略可）→ 6. Risks, assumptions, open questions。「Prefer stating what must be true when done over scripting each step」を 1 文足す。
 - `commands/plan.md`: Output の詳細は持たず、「planner の Output 形式に従う」と参照する。ただし `INSTALL_AGENTS` と `INSTALL_COMMANDS` は独立した設定で（`wizard/registry.sh:16`、`lib/deploy.sh:2152`）、planner がない構成もありうる。そのため「planner agent が使えない場合は、Done criteria → Non-goals → Verification → Files → Steps → Risks の順で自分で書く」という 1 行のフォールバックを置く。description の "step-by-step" を外す。formal eval が要るときは `/eval define` へ、と 1 行足す。
 - README.md:443 / README.en.md:295 の説明（plan.md も変更した場合のみ）、CHANGELOG（既存コマンドの動作変更なので minor）。「改変済みの plan.md / planner.md は非対話の update では skip される。Append を選ぶと旧版と新版の指示が混在する」と注記。
@@ -242,7 +243,7 @@
 
 | 事項 | 影響 | 扱い |
 |---|---|---|
-| `~/.claude/commands/plan.md` と組み込み `/plan` の優先関係 | 候補 2 の効果 | Phase 2 の着手前に実 CLI で確認する |
+| `~/.claude/commands/plan.md` と組み込み `/plan` の優先関係 | 候補 2 の効果 | Phase 2 で確認を試みたが、ユーザーレベルと対話モードは未確認（§4 の確認結果）。planner.md だけを変更した |
 | commands ファイルの frontmatter で `disable-model-invocation` が効くか | 候補 1 の自動起動を防げるか | 効かなくても無視されるだけ。実 CLI で確認できなければ「未確認」と報告する |
 | 報告テンプレートを変えたとき、モデルが根拠を中身のある形で埋めるか | 候補 4 の効果 | CI では測れない。実セッションで観察する |
 | Append を選んだときの二重 frontmatter と、次回 update での改変消失 | 既存ファイルを変更する候補 2・4・6B | 推論で、実測していない。CHANGELOG に注意書きを入れる |

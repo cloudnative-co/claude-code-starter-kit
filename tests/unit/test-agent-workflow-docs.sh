@@ -183,3 +183,30 @@ _awd_patterns="$PROJECT_DIR/skills/prompt-patterns/SKILL.md"
     fail "$test_name"
   fi
 }
+
+# --- planner output order (candidate 2, planner-only branch) -----------------
+# commands/plan.md is deliberately unchanged: whether ~/.claude/commands/plan.md
+# wins over Claude Code's built-in /plan could not be confirmed (see the
+# decision record, section 4).
+
+_awd_planner="$PROJECT_DIR/agents/planner.md"
+_awd_expected_order='Done criteria|Non-goals and guardrails|Verification|Files or modules likely affected|Steps|Risks'
+
+# _awd_planner_order : section labels of planner.md's "## Output" bullets, in order.
+_awd_planner_order() {
+  awk '/^## /{in_out=($0=="## Output"); next} in_out && /^- /{
+         label=substr($0,3); sub(/:.*/,"",label); sub(/, assumptions.*/,"",label); print label}' \
+    "$_awd_planner" | paste -sd '|' -
+}
+
+{
+  test_name="agent-workflow-docs: planner outputs done criteria before steps"
+  if [[ "$(_awd_planner_order)" == "$_awd_expected_order" ]] \
+    && _awd_has_all "$_awd_planner" '`[human-check]`' 'do not assume you can run it' \
+      'Prefer stating what must be true when done over scripting each step'; then
+    pass "$test_name"
+  else
+    echo "  planner order: $(_awd_planner_order)" >&2
+    fail "$test_name"
+  fi
+}
