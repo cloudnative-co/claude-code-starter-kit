@@ -109,17 +109,9 @@ _awd_verify="$PROJECT_DIR/commands/verify.md"
 _awd_impossible="$PROJECT_DIR/commands/impossible.md"
 
 {
-  test_name="agent-workflow-docs: /impossible defines the ledger, subcommands and safety rules"
+  test_name="agent-workflow-docs: /impossible exists as a compact entrypoint"
   if [[ -f "$_awd_impossible" ]] \
-    && [[ "$(wc -l < "$_awd_impossible" | tr -d ' ')" -le 80 ]] \
-    && _awd_has_all "$_awd_impossible" \
-      'IMPOSSIBLE.md' '`add`' '`review`' '`resolve <ID>`' 'IMP-001' \
-      '- Goal:' '- Model:' '- Prompt summary:' '- Context:' '- Failed check:' 'never invent output' \
-      '- Cause: underspecified-goal | missing-check | model-limit | unknown' \
-      '- Retry when:' '- Status: open' '- Retry log:' \
-      'retried-succeeded' 'retried-failed' \
-      'write only after confirmation' 'Never write secrets' \
-      'do not commit it yourself' 'Do not retry anything automatically'; then
+    && [[ "$(wc -l < "$_awd_impossible" | tr -d ' ')" -le 80 ]]; then
     pass "$test_name"
   else
     fail "$test_name"
@@ -282,9 +274,10 @@ _awd_has_lines() {
 {
   test_name="agent-workflow-docs: /impossible keeps its rule lines verbatim"
   if _awd_has_lines "$_awd_impossible" \
-      '- `add` (default): append one entry to `IMPOSSIBLE.md` at the project root. Create the' \
-      '- `review`: list entries whose Status is `open` or `retried-failed`. For' \
-      '- `resolve <ID>`: ask the user for the retry result, append it to that entry'"'"'s Retry' \
+      'Keep a failure ledger next to the code: what the agent tried and failed at, with the goal, prompt, context, and the check that failed. Many "impossible" tasks are only underspecified, so each entry also records what better input or check to try next. `/learn` promotes successes into skills; this command records failures.' \
+      '- `add` (default): append one entry to `IMPOSSIBLE.md` at the project root. Create the file with a `# IMPOSSIBLE` heading if it does not exist. Number entries `IMP-001`, `IMP-002`, ... continuing from the highest existing ID.' \
+      '- `review`: list entries whose Status is `open` or `retried-failed`. For `underspecified-goal` and `missing-check`, propose the better input or check that would allow a retry now. Flag entries whose Model differs from the current model as retry candidates. Do not retry anything automatically.' \
+      '- `resolve <ID>`: ask the user for the retry result, append it to that entry'"'"'s Retry log (date, model, outcome), and set Status to `retried-succeeded` or `retried-failed`.' \
       '- Date: YYYY-MM-DD' \
       '- Goal: <what done would have looked like>' \
       '- Model: <model used; self-reported by the agent>' \
@@ -296,9 +289,9 @@ _awd_has_lines() {
       '- Status: open' \
       '- Retry log:' \
       '- Draft the entry or change, show it to the user, and write only after confirmation.' \
-      '- Summarize prompts and context. Never write secrets, credentials, customer data, or' \
+      '- Summarize prompts and context. Never write secrets, credentials, customer data, or absolute paths of private working directories.' \
       '- Whether to commit `IMPOSSIBLE.md` is the user'"'"'s decision; do not commit it yourself.' \
-      '- Prefer `Cause: unknown` over guessing. Choose `model-limit` only when the goal and'; then
+      '- Prefer `Cause: unknown` over guessing. Choose `model-limit` only when the goal and checks were clear and the agent still failed.'; then
     pass "$test_name"
   else
     fail "$test_name"

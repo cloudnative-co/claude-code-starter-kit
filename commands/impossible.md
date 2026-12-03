@@ -8,23 +8,13 @@ disable-model-invocation: true
 
 Request: `$ARGUMENTS`
 
-Keep a failure ledger next to the code: what the agent tried and failed at, with the
-goal, prompt, context, and the check that failed. Many "impossible" tasks are only
-underspecified, so each entry also records what better input or check to try next.
-`/learn` promotes successes into skills; this command records failures.
+Keep a failure ledger next to the code: what the agent tried and failed at, with the goal, prompt, context, and the check that failed. Many "impossible" tasks are only underspecified, so each entry also records what better input or check to try next. `/learn` promotes successes into skills; this command records failures.
 
 ## Subcommands
 
-- `add` (default): append one entry to `IMPOSSIBLE.md` at the project root. Create the
-  file with a `# IMPOSSIBLE` heading if it does not exist. Number entries `IMP-001`,
-  `IMP-002`, ... continuing from the highest existing ID.
-- `review`: list entries whose Status is `open` or `retried-failed`. For
-  `underspecified-goal` and `missing-check`, propose the better input or check that
-  would allow a retry now. Flag entries whose Model differs from the current model as
-  retry candidates. Do not retry anything automatically.
-- `resolve <ID>`: ask the user for the retry result, append it to that entry's Retry
-  log (date, model, outcome), and set Status to `retried-succeeded` or
-  `retried-failed`.
+- `add` (default): append one entry to `IMPOSSIBLE.md` at the project root. Create the file with a `# IMPOSSIBLE` heading if it does not exist. Number entries `IMP-001`, `IMP-002`, ... continuing from the highest existing ID.
+- `review`: list entries whose Status is `open` or `retried-failed`. For `underspecified-goal` and `missing-check`, propose the better input or check that would allow a retry now. Flag entries whose Model differs from the current model as retry candidates. Do not retry anything automatically.
+- `resolve <ID>`: ask the user for the retry result, append it to that entry's Retry log (date, model, outcome), and set Status to `retried-succeeded` or `retried-failed`.
 
 ## Entry format
 
@@ -45,8 +35,6 @@ underspecified, so each entry also records what better input or check to try nex
 ## Rules
 
 - Draft the entry or change, show it to the user, and write only after confirmation.
-- Summarize prompts and context. Never write secrets, credentials, customer data, or
-  absolute paths of private working directories.
+- Summarize prompts and context. Never write secrets, credentials, customer data, or absolute paths of private working directories.
 - Whether to commit `IMPOSSIBLE.md` is the user's decision; do not commit it yourself.
-- Prefer `Cause: unknown` over guessing. Choose `model-limit` only when the goal and
-  checks were clear and the agent still failed.
+- Prefer `Cause: unknown` over guessing. Choose `model-limit` only when the goal and checks were clear and the agent still failed.
