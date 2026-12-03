@@ -433,7 +433,7 @@ cd claude-code-starter-kit
 | **refactor-cleaner** | コード整理 | 不要なコードの削除・整理 |
 | **doc-updater** | ドキュメント更新 | README やドキュメントの更新 |
 
-### 💬 スラッシュコマンド（21個）
+### 💬 スラッシュコマンド（22個）
 
 スラッシュコマンドは、Claude に **ワンタッチで指示を出すショートカット** です。
 Claude Code のチャットで `/` に続けて入力します。
@@ -453,6 +453,7 @@ Claude Code のチャットで `/` に続けて入力します。
 | `/oss-analyze` | GitHub/公式 Doc を抽出し OSS を技術×導入判断で整理 |
 | `/web-source-review` | URL を抽出し情報源としての信頼性を評価 |
 | `/handover` | セッション引き継ぎドキュメントの生成 |
+| `/impossible` | エージェントが達成できなかったタスクを `IMPOSSIBLE.md` に記録し、再挑戦の候補を洗い出す |
 | `/update-kit` | スターターキットを手動で最新版に更新 |
 | `/audit-config` | 個人設定（CLAUDE.md ユーザーセクション・user-*.md）に旧モデル向けの不要な指示が残っていないか監査 |
 
@@ -1182,7 +1183,7 @@ claude-code-starter-kit/
 │   └── ja/                 # 日本語
 ├── agents/                 # AI エージェント定義（9種）
 ├── rules/                  # コーディングルール（8種）
-├── commands/               # スラッシュコマンド（21個）
+├── commands/               # スラッシュコマンド（22個）
 └── skills/                 # スキルモジュール（13個）
 ```
 

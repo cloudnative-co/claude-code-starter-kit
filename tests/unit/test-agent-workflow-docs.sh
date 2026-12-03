@@ -99,3 +99,61 @@ _awd_verify="$PROJECT_DIR/commands/verify.md"
     fail "$test_name"
   fi
 }
+
+# --- /impossible (candidate 1) -----------------------------------------------
+
+_awd_impossible="$PROJECT_DIR/commands/impossible.md"
+
+{
+  test_name="agent-workflow-docs: /impossible defines the ledger, subcommands and safety rules"
+  if [[ -f "$_awd_impossible" ]] \
+    && [[ "$(wc -l < "$_awd_impossible" | tr -d ' ')" -le 80 ]] \
+    && _awd_has_all "$_awd_impossible" \
+      'IMPOSSIBLE.md' '`add`' '`review`' '`resolve <ID>`' 'IMP-001' \
+      '- Goal:' '- Model:' '- Prompt summary:' '- Context:' '- Failed check:' \
+      '- Cause: underspecified-goal | missing-check | model-limit | unknown' \
+      '- Retry when:' '- Status: open' '- Retry log:' \
+      'retried-succeeded' 'retried-failed' \
+      'write only after confirmation' 'Never write secrets' \
+      'do not commit it yourself' 'Do not retry anything automatically'; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: /impossible is user-invoked only and adds no hook"
+  _awd_imp_fm="$(_awd_frontmatter "$_awd_impossible")"
+  if [[ "$_awd_imp_fm" == *$'\n''disable-model-invocation: true'$'\n'* ]] \
+    && [[ "$_awd_imp_fm" == *$'\n''description: '* ]] \
+    && ! grep -rqs 'impossible' "$PROJECT_DIR/features" "$PROJECT_DIR/lib/features.sh" "$PROJECT_DIR/wizard/registry.sh"; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: /learn points failures to /impossible"
+  if grep -qF '/impossible' "$PROJECT_DIR/commands/learn.md"; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: README command counts match commands/*.md"
+  _awd_cmd_count="$(find "$PROJECT_DIR/commands" -maxdepth 1 -name '*.md' -type f | wc -l | tr -d ' ')"
+  if _awd_has_all "$PROJECT_DIR/README.md" \
+      "スラッシュコマンド（${_awd_cmd_count}個）" \
+      "# スラッシュコマンド（${_awd_cmd_count}個）" '`/impossible`' \
+    && _awd_has_all "$PROJECT_DIR/README.en.md" \
+      "**${_awd_cmd_count} slash commands**" \
+      "# Slash commands (${_awd_cmd_count} files)" '/impossible'; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}

@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考え方のうち、キットで扱える部分を取り込んだ。採否の判断と却下・保留の理由は `docs/decisions/2026-12-ambition-bottleneck.md` にある。新しい hook、`ENABLE_*` キー、settings.json の変更はない。
 
+### Added
+- **`/impossible` コマンド（スラッシュコマンド 21 → 22 個）**: エージェントが達成できなかったタスクを、プロジェクトルートの `IMPOSSIBLE.md` に記録する。各エントリは ID（`IMP-001` 形式）、Goal、Model（エージェントの自己申告）、Prompt summary、Context、Failed check、Cause（`underspecified-goal` / `missing-check` / `model-limit` / `unknown`）、Retry when、Status、Retry log を持つ。`/learn` が成功パターンを skill に昇格させるのに対し、こちらは失敗を記録する
+  - サブコマンド: `add`（既定、追記）、`review`（`open` と `retried-failed` を一覧し、入力やチェックを改善すれば再挑戦できるものと、記録時とモデルが違うものを再挑戦候補として挙げる）、`resolve <ID>`（ユーザーが申告した再挑戦の結果を記録して Status を更新する）。自動で再挑戦はしない
+  - 書き込みの前にユーザーに確認する。秘密情報・顧客データ・作業ディレクトリの絶対パスは書かない。`IMPOSSIBLE.md` をコミットするかはユーザーが決める
+  - frontmatter に `disable-model-invocation: true` を付け、ユーザーが起動したときだけ動くようにした（Claude Code の公式ドキュメントでは skill のキーとして記載されている。commands ファイルで効くかは未確認。効かない場合も無視されるだけ）
+  - hook は追加していない。キットの自動アップデートやモデル変更とは連携しない（判断の理由は判断記録の §3）
+  - 配布されるのは commands を導入する profile（Standard / Full）。Minimal には配布されない
+  - **既存インストールへの影響**: 次回の update で `~/.claude/commands/impossible.md` が追加される。同じ名前のファイルを自分で置いている場合は、キットの新規ファイルとして上書きされる
+  - `commands/learn.md` に、失敗の記録には `/impossible` を使うよう 1 行追加した
+
 ### Changed
 - **`/verify` と `verification-loop` skill の報告に根拠と未確認事項を書かせる**: 従来は `commands/verify.md` が skill を「報告形式の正」としながら、skill のテンプレートに Commands run / Skipped / Residual risk の欄がなく、2 つのファイルの報告項目が食い違っていた。報告形式を skill 側に一本化し、次のように変えた
   - 各チェックの結果に根拠（自動チェックは「コマンド → 主要な出力行」、レビューは「読んだファイルと行範囲・所見」）を付ける。`Commands run` / `Not verified (reason)` / `Residual risk` の欄を追加した。差分を一覧しただけではレビューの PASS にしない
@@ -17,7 +27,7 @@ Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考�
   - UI 変更のスクリーンショットは必須にしない。テストランナーやブラウザツールが出力した場合だけリポジトリ相対パスを書き、出力がなければ Not verified に書く
   - `commands/verify.md` は skill を参照し、skill が旧版のままでも実行したコマンド・未確認項目・残るリスクを報告する指示と、skill がない構成（`INSTALL_SKILLS=false`）では全体判定を INCOMPLETE にする指示を残した
   - **既存インストールへの影響**: `commands/verify.md` と `skills/verification-loop/SKILL.md` を改変していない環境では、次回の update で置き換わる。どちらかを改変している環境では、非対話の update（自動アップデート、`/update-kit`）ではそのファイルが更新されない。片方だけが新しくなると全体判定の語彙が旧版のものになりうるので、改変している場合はもう片方との整合を Diff で確認すること
-  - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（静的検査 6 件）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
+  - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（この項目の静的検査は 6 件）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
 
 ## [0.79.2] - 2026-10-08
 
