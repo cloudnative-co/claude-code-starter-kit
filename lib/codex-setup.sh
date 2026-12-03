@@ -114,6 +114,14 @@ _smoke_test_openai_key() {
   if [[ -z "$_key" ]]; then
     return 1
   fi
+  # /v1/models proves the key authenticates. The /v1/responses POST proves the
+  # key may call the endpoint Codex uses (a restricted key can list models yet
+  # lack Responses access): 401/403 mean it may not; anything else counts as
+  # access. The body deliberately names no model, so the probe does not depend
+  # on any model's lifetime or on which models the project may use, and asks
+  # for no generation. This relies on OpenAI checking the key and its scopes
+  # before validating the body, so an authorized key gets 400 for "{}" and a
+  # key without Responses access still gets 401/403.
   local _models_code _responses_code
   _models_code="$(printf 'header = "Authorization: Bearer %s"\n' "$_key" | \
     curl -s --max-time 10 -o /dev/null -w '%{http_code}' \
@@ -123,7 +131,7 @@ _smoke_test_openai_key() {
     curl -s --max-time 10 -o /dev/null -w '%{http_code}' \
     --config - \
     -X POST \
-    -d '{"model":"gpt-4o-mini","input":"test"}' \
+    -d '{}' \
     https://api.openai.com/v1/responses 2>/dev/null || echo "000")"
   [[ "$_models_code" == "200" ]] && [[ "$_responses_code" != "401" ]] && [[ "$_responses_code" != "403" ]]
 }
@@ -172,7 +180,9 @@ _confirm_api_key_auth_ready() {
     if [[ "$_retry" != "1" ]]; then
       return 1
     fi
-    if ! _ensure_openai_key_for_codex "$1"; then
+    # Ask for a new key. _ensure_openai_key_for_codex would reuse the current
+    # one, which still passes /v1/models, so the retry would fail the same way.
+    if ! _prompt_openai_key "$1"; then
       return 1
     fi
     printf "\n"
