@@ -56,7 +56,10 @@ _awd_verify="$PROJECT_DIR/commands/verify.md"
       '| Any in-scope check is FAIL | FAIL |' \
       '| No FAIL, but an in-scope check is NOT RUN | INCOMPLETE |' \
       '| Every in-scope check is PASS or N/A with a reason | PASS |' \
-      'index differs from working tree'; then
+      'index differs from working tree' \
+      '`quick` = Build (+ Types if the project has a type checker)' \
+      '`pre-commit` = Build, Types, Lint, Tests, Security' \
+      '`full` and `pre-pr` = all six phases'; then
     pass "$test_name"
   else
     fail "$test_name"
