@@ -67,7 +67,8 @@ _awd_verify="$PROJECT_DIR/commands/verify.md"
   test_name="agent-workflow-docs: PR readiness is judged only in pre-pr with all gates"
   if _awd_has_all "$_awd_skill" \
       'PR readiness is judged only in `pre-pr`' \
-      'Base unknown -> NOT READY' \
+      '- Overall is PASS.' \
+      'was covered by Security and Diff' 'Base unknown -> NOT READY' \
       'git status --porcelain' 'Dirty tree -> NOT READY' \
       'SHA not recorded -> NOT READY' \
       '`quick`, `full`, and `pre-commit` do not judge PR readiness'; then
@@ -147,11 +148,11 @@ _awd_impossible="$PROJECT_DIR/commands/impossible.md"
   test_name="agent-workflow-docs: README command counts match commands/*.md"
   _awd_cmd_count="$(find "$PROJECT_DIR/commands" -maxdepth 1 -name '*.md' -type f | wc -l | tr -d ' ')"
   if _awd_has_all "$PROJECT_DIR/README.md" \
-      "スラッシュコマンド（${_awd_cmd_count}個）" \
-      "# スラッシュコマンド（${_awd_cmd_count}個）" '`/impossible`' \
+      "### 💬 スラッシュコマンド（${_awd_cmd_count}個）" \
+      "├── commands/               # スラッシュコマンド（${_awd_cmd_count}個）" '`/impossible`' \
     && _awd_has_all "$PROJECT_DIR/README.en.md" \
       "**${_awd_cmd_count} slash commands**" \
-      "# Slash commands (${_awd_cmd_count} files)" '/impossible'; then
+      "├── commands/               # Slash commands (${_awd_cmd_count} files)" '/impossible'; then
     pass "$test_name"
   else
     fail "$test_name"
