@@ -88,6 +88,20 @@ Paste a screenshot of the issue, then:
 Look at this screenshot. The layout is broken. Fix it.
 ```
 
+## Delegation Patterns
+
+### Goal-and-Check Brief
+Hand the agent the outcome and how to check it, not the steps:
+```
+Goal: [the outcome, at the size you actually want]
+Guardrails: [what must not change; what is off limits]
+Done: [conditions a command can check; mark the rest human-check]
+Check: [the exact commands that prove Done]
+Escalate when: [when to stop and ask instead of guessing]
+Do not ask me for step-by-step approval; choose the steps yourself.
+```
+Use this by default. Use the Phase-wise Gated Plan below only when the order of steps itself carries risk (migrations, data changes). If Done cannot be checked, add the missing check first.
+
 ## Session Management Patterns
 
 ### Phase-wise Gated Plan

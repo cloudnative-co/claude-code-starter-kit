@@ -28,6 +28,7 @@ Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考�
   - `commands/verify.md` は skill を参照し、skill が旧版のままでも実行したコマンド・未確認項目・残るリスクを報告する指示と、skill がない構成（`INSTALL_SKILLS=false`）では全体判定を INCOMPLETE にする指示を残した
   - **既存インストールへの影響**: `commands/verify.md` と `skills/verification-loop/SKILL.md` を改変していない環境では、次回の update で置き換わる。どちらかを改変している環境では、非対話の update（自動アップデート、`/update-kit`）ではそのファイルが更新されない。片方だけが新しくなると全体判定の語彙が旧版のものになりうるので、改変している場合はもう片方との整合を Diff で確認すること
   - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（この項目の静的検査は 6 件）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
+- **`prompt-patterns` skill に「Goal-and-Check Brief」を追加**: エージェントに手順ではなく、目標（Goal）、ガードレール（Guardrails）、完了条件（Done）、確認コマンド（Check）、相談すべき条件（Escalate when）を渡すプロンプトの型。手順の順序そのものにリスクがある作業（移行、データ変更）は従来の Phase-wise Gated Plan を使う、と使い分けを書いた。skill の本文への追記なので、常時読み込まれる description / when_to_use は変わらない。`prompt-patterns/SKILL.md` を改変している環境では、非対話の update ではこの追記は反映されない
 
 ## [0.79.2] - 2026-10-08
 

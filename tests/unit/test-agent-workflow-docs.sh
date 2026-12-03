@@ -157,3 +157,29 @@ _awd_impossible="$PROJECT_DIR/commands/impossible.md"
     fail "$test_name"
   fi
 }
+
+# --- prompt-patterns Goal-and-Check Brief (6B) -------------------------------
+
+_awd_patterns="$PROJECT_DIR/skills/prompt-patterns/SKILL.md"
+
+{
+  test_name="agent-workflow-docs: prompt-patterns has the Goal-and-Check Brief with all five parts"
+  if _awd_has_all "$_awd_patterns" \
+      '### Goal-and-Check Brief' 'Goal:' 'Guardrails:' 'Done:' 'Check:' 'Escalate when:' \
+      'choose the steps yourself' 'Phase-wise Gated Plan below only when' \
+    && ! grep -qF '/plan' "$_awd_patterns"; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: prompt-patterns frontmatter is unchanged"
+  _awd_expected_fm=$'---\nname: prompt-patterns\ndescription: Practical prompt patterns and techniques for effective Claude Code usage. Reference when crafting prompts, planning workflows, or debugging interactions.\nwhen_to_use: Use when the user wants help crafting prompts, planning an interaction strategy, or debugging prompt quality.\n---'
+  if [[ "$(_awd_frontmatter "$_awd_patterns")" == "$_awd_expected_fm" ]]; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
