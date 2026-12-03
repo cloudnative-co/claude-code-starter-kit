@@ -27,7 +27,7 @@ Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考�
   - UI 変更のスクリーンショットは必須にしない。テストランナーやブラウザツールが出力した場合だけリポジトリ相対パスを書き、出力がなければ Not verified に書く
   - `commands/verify.md` は skill を参照し、skill が旧版のままでも実行したコマンド・未確認項目・残るリスクを報告する指示と、skill がない構成（`INSTALL_SKILLS=false`）では全体判定を INCOMPLETE にする指示を残した
   - **既存インストールへの影響**: `commands/verify.md` と `skills/verification-loop/SKILL.md` を改変していない環境では、次回の update で置き換わる。どちらかを改変している環境では、非対話の update（自動アップデート、`/update-kit`）ではそのファイルが更新されない。片方だけが新しくなると全体判定の語彙が旧版のものになりうるので、改変している場合はもう片方との整合を Diff で確認すること
-  - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（この項目の静的検査は 6 件）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
+  - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（この版の 4 項目をまとめて検査する。判定規則・PR の条件・報告形式などの規則行は全文一致で固定し、削除や弱化を検出する）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
 - **`planner` agent の出力を「完了条件が先、手順は後」の順にした**: 従来の出力は手順が 2 番目、検証が 4 番目で、完了条件の項目はなかった
   - 出力を Done criteria（各項目に確認コマンドを示す。コマンドで確認できない項目は `[human-check]`）→ Non-goals and guardrails → Verification → Files or modules likely affected → Steps（順序や依存がある場合だけ。小さなタスクでは省略）→ Risks, assumptions, and open questions の順にした。確認コマンドは示すだけで、planner が実行できる前提にはしない
   - `commands/plan.md` は変えていない。Claude Code には組み込みの `/plan`（plan mode に入る）があり、ユーザーレベルの `~/.claude/commands/plan.md` が組み込みより優先されるかを確認できなかったため（プリントモードでプロジェクトの `.claude/commands/plan.md` が優先されることは確認した）。planner は `/plan` 以外からも委譲されるので、planner の変更はどちらの場合も効く。そのため `/plan` の出力項目の一覧（`commands/plan.md`）と planner の出力順は一致していない
