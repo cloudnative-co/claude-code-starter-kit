@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.80.0] - 2026-12-04
+
+Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考え方のうち、キットで扱える部分を取り込んだ。採否の判断と却下・保留の理由は `docs/decisions/2026-12-ambition-bottleneck.md` にある。新しい hook、`ENABLE_*` キー、settings.json の変更はない。
+
+### Changed
+- **`/verify` と `verification-loop` skill の報告に根拠と未確認事項を書かせる**: 従来は `commands/verify.md` が skill を「報告形式の正」としながら、skill のテンプレートに Commands run / Skipped / Residual risk の欄がなく、2 つのファイルの報告項目が食い違っていた。報告形式を skill 側に一本化し、次のように変えた
+  - 各チェックの結果に根拠（自動チェックは「コマンド → 主要な出力行」、レビューは「読んだファイルと行範囲・所見」）を付ける。`Commands run` / `Not verified (reason)` / `Residual risk` の欄を追加した。差分を一覧しただけではレビューの PASS にしない
+  - 状態に `NOT RUN`（理由必須）、`N/A`（理由必須）、`SKIPPED (mode)` を追加し、全体判定を `PASS` / `FAIL` / `INCOMPLETE` の 3 値にした。モードごとに対象のチェックを定めた（quick は Build と型検査、pre-commit は Build / Types / Lint / Tests / Security、full と pre-pr は 6 項目すべて）
+  - `READY for PR` は `pre-pr` だけで判定する。全体判定が PASS、ベースブランチとの差分を確認済み、作業ツリーがクリーン、検証したコミットの SHA を記載、のすべてを満たす場合に限る。従来はモードに関係なく `READY/NOT READY for PR` を出していた
+  - Security と Diff の確認対象を揃えた。従来の `git diff --stat` は staged の変更を、`git diff HEAD~1 --name-only` は未追跡ファイルを見落とし、直前のコミットの変更も混ざっていた。追跡済みの変更は `git diff HEAD`、未追跡ファイルは `git ls-files --others --exclude-standard` で確認し、pre-commit では `git diff --cached`、pre-pr では `git diff <base>...HEAD` も確認する
+  - UI 変更のスクリーンショットは必須にしない。テストランナーやブラウザツールが出力した場合だけリポジトリ相対パスを書き、出力がなければ Not verified に書く
+  - `commands/verify.md` は skill を参照し、skill が旧版のままでも実行したコマンド・未確認項目・残るリスクを報告する指示と、skill がない構成（`INSTALL_SKILLS=false`）では全体判定を INCOMPLETE にする指示を残した
+  - **既存インストールへの影響**: `commands/verify.md` と `skills/verification-loop/SKILL.md` を改変していない環境では、次回の update で置き換わる。どちらかを改変している環境では、非対話の update（自動アップデート、`/update-kit`）ではそのファイルが更新されない。片方だけが新しくなると全体判定の語彙が旧版のものになりうるので、改変している場合はもう片方との整合を Diff で確認すること
+  - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（静的検査 6 件）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
+
 ## [0.79.2] - 2026-10-08
 
 ### Fixed
