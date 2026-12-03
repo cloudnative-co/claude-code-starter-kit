@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [0.79.3] - 2026-12-04
+## [0.79.5] - 2026-12-04
 
 ### Fixed
 - **Codex を API キーで認証するときの OpenAI キー確認（smoke test）が、特定のモデル（`gpt-4o-mini`）に依存していた問題を修正**: `_smoke_test_openai_key`（`lib/codex-setup.sh`）は、`/v1/models` の GET でキーの認証を確かめたあと、Codex が使う `/v1/responses` を呼べるか（モデル一覧は読めても Responses を呼べない制限付きキーでないか）を、`{"model":"gpt-4o-mini","input":"test"}` を POST して確認していた。Responses 側は 401 / 403 だけを失敗とみなす。OpenAI は `gpt-4o-mini-2024-07-18` を 2027-01-14 に停止する予定で、推奨後継は `gpt-6-luna`（[deprecations](https://developers.openai.com/api/docs/deprecations)）。停止後にこのリクエストが 401 / 403 で拒否されると、正しいキーでも確認に失敗する。ただし停止したモデルへのリクエストにどのステータスが返るかは公式に記載がない。一方、後継モデルに置き換えると、そのモデルを使えないプロジェクトで 403 が返り、正しいキーを失敗と判定するおそれがある。さらに、この確認のたびに課金対象の推論が 1 回実行されていた
