@@ -214,3 +214,125 @@ _awd_planner_order() {
     fail "$test_name"
   fi
 }
+
+# --- verbatim rule lines ------------------------------------------------------
+# The checks above pin key phrases; these pin every rule-bearing line in full,
+# so deleting or weakening a rule (not just its keywords) fails a test.
+
+# _awd_has_lines FILE LINE... : every LINE occurs in FILE as a whole line.
+_awd_has_lines() {
+  local file="$1"; shift
+  local line
+  for line in "$@"; do
+    if ! grep -qxF -- "$line" "$file"; then
+      echo "  line missing in ${file#"$PROJECT_DIR"/}: $line" >&2
+      return 1
+    fi
+  done
+}
+
+{
+  test_name="agent-workflow-docs: verification-loop keeps its rule lines verbatim"
+  if _awd_has_lines "$_awd_skill" \
+      '- Tracked changes, staged and unstaged: `git diff HEAD --stat` and `git diff HEAD`' \
+      '- Untracked files: `git ls-files --others --exclude-standard` (read each one)' \
+      '- pre-commit: also `git diff --cached` — this is what the next commit contains' \
+      '- pre-pr: also `git diff <base>...HEAD` against the PR base branch' \
+      '- At minimum, review the added lines of the change set for credentials, tokens, and keys. Do not report PASS based on a repository-wide grep.' \
+      'Listing the diff is not a review: report PASS only with the files and line ranges you read and what you found.' \
+      'Checks in scope per mode: `quick` = Build (+ Types if the project has a type checker); `pre-commit` = Build, Types, Lint, Tests, Security; `full` and `pre-pr` = all six phases.' \
+      '- `PASS` / `FAIL` — the check ran.' \
+      '- `NOT RUN` — in scope but not executed; give the reason.' \
+      '- `N/A` — the project has no such mechanism; give the reason.' \
+      '- `SKIPPED (mode)` — out of scope for this mode; does not affect the verdict.' \
+      'If the index differs from the working tree (pre-commit), tests ran against the working tree: say so in the evidence, and mark in-scope checks that could not cover the staged content `NOT RUN` (reason: index differs from working tree).' \
+      '| Any in-scope check is FAIL | FAIL |' \
+      '| No FAIL, but an in-scope check is NOT RUN | INCOMPLETE |' \
+      '| Every in-scope check is PASS or N/A with a reason | PASS |' \
+      'PR readiness is judged only in `pre-pr`. Report `READY for PR` only when all of these hold; otherwise `NOT READY`:' \
+      '- Overall is PASS.' \
+      '- The base branch was identified and `git diff <base>...HEAD` was covered by Security and Diff. Base unknown -> NOT READY.' \
+      '- `git status --porcelain` was empty when verifying, so results do not depend on uncommitted edits. Dirty tree -> NOT READY.' \
+      '- The verified commit SHA is in the report. SHA not recorded -> NOT READY.' \
+      '`quick`, `full`, and `pre-commit` do not judge PR readiness.' \
+      '- Automated check: `<command> -> <key output line>`.' \
+      '- Review (Security without a scanner, Diff): the files and line ranges read, and the concrete findings.' \
+      '- UI change: if the project'"'"'s test runner or a browser tool produced screenshots or traces, give their repository-relative paths. If none were produced, list the visual check under Not verified. Never require a tool the project does not have.'; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: /verify keeps its rule lines verbatim"
+  if _awd_has_lines "$_awd_verify" \
+      'Use the `verification-loop` skill as the source of truth for phases, verdict rules, and the report format.' \
+      '- `quick`: run the smallest build/type checks that fit the repository.' \
+      '- `full` or empty: run build, type/lint, tests, security/log scan, and diff review where available.' \
+      '- `pre-commit`: run checks relevant before committing, including the staged changes.' \
+      '- `pre-pr`: run full verification plus the PR readiness checks; only this mode judges PR readiness.' \
+      'Use the report format from the `verification-loop` skill. Even if that template lacks these fields, always report the commands run, each check not verified with its reason, and the residual risk. If the skill is not available, say so and report the overall verdict as INCOMPLETE.'; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: /impossible keeps its rule lines verbatim"
+  if _awd_has_lines "$_awd_impossible" \
+      '- `add` (default): append one entry to `IMPOSSIBLE.md` at the project root. Create the' \
+      '- `review`: list entries whose Status is `open` or `retried-failed`. For' \
+      '- `resolve <ID>`: ask the user for the retry result, append it to that entry'"'"'s Retry' \
+      '- Date: YYYY-MM-DD' \
+      '- Goal: <what done would have looked like>' \
+      '- Model: <model used; self-reported by the agent>' \
+      '- Prompt summary: <the request, summarized>' \
+      '- Context: <relevant files, constraints, environment>' \
+      '- Failed check: <the test, command, or review that did not pass, with its output; if no check existed or none was run, say so and why — never invent output>' \
+      '- Cause: underspecified-goal | missing-check | model-limit | unknown' \
+      '- Retry when: <the better input, the check to add first, or the model change to wait for>' \
+      '- Status: open' \
+      '- Retry log:' \
+      '- Draft the entry or change, show it to the user, and write only after confirmation.' \
+      '- Summarize prompts and context. Never write secrets, credentials, customer data, or' \
+      '- Whether to commit `IMPOSSIBLE.md` is the user'"'"'s decision; do not commit it yourself.' \
+      '- Prefer `Cause: unknown` over guessing. Choose `model-limit` only when the goal and'; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: prompt-patterns Goal-and-Check Brief keeps its rule lines verbatim"
+  if _awd_has_lines "$_awd_patterns" \
+      'Goal: [the outcome, at the size you actually want]' \
+      'Guardrails: [what must not change; what is off limits]' \
+      'Done: [conditions a command can check; mark the rest human-check]' \
+      'Check: [the exact commands that prove Done]' \
+      'Escalate when: [when to stop and ask instead of guessing]' \
+      'Do not ask me for step-by-step approval; choose the steps yourself.' \
+      'Use this by default. Use the Phase-wise Gated Plan below only when the order of steps itself carries risk (migrations, data changes). If Done cannot be checked, add the missing check first.'; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="agent-workflow-docs: planner Output keeps its rule lines verbatim"
+  if _awd_has_lines "$_awd_planner" \
+      'Prefer stating what must be true when done over scripting each step. Return these sections in this order:' \
+      '- Done criteria: each with the command that would check it (state the command; do not assume you can run it). Mark criteria no command can check as `[human-check]`.' \
+      '- Non-goals and guardrails: what is out of scope and what must not change' \
+      '- Verification: the tests and checks to run, and in what order' \
+      '- Files or modules likely affected' \
+      '- Steps: only where order or dependencies matter; omit for small tasks' \
+      '- Risks, assumptions, and open questions'; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
