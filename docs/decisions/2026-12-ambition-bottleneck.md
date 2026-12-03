@@ -77,16 +77,17 @@
 
 ### 設計概要
 - 新規 `commands/impossible.md`（80 行以内、英語。既存 commands と同じ単一言語運用）
-  - frontmatter: `description`、`argument-hint: "[add|review]"`、`disable-model-invocation: true`（リポジトリへの書き込みはユーザーの起動に限るため。commands で効くかは未確認。効かなくても無視されるだけ）
-  - `add`（既定）: プロジェクトルートの `IMPOSSIBLE.md` に 1 エントリ追記する（なければ作る）。項目は Date / Goal / Model / Prompt summary / Context / Failed check / Cause（`underspecified-goal` / `missing-check` / `model-limit` / `unknown`）/ Retry when / Status（`open` / `retried-succeeded` / `retried-failed`）。書く前にユーザーに確認する。
-  - `review`: open のエントリを一覧する。underspecified-goal と missing-check は「入力やチェックを改善すれば今すぐ再挑戦できるか」を提案する。Model が現在と違うエントリを再挑戦候補にする。
+  - frontmatter: `description`、`argument-hint: "[add|review|resolve] ..."`、`disable-model-invocation: true`（リポジトリへの書き込みはユーザーの起動に限るため。commands で効くかは未確認。効かなくても無視されるだけ）
+  - `add`（既定）: プロジェクトルートの `IMPOSSIBLE.md` に 1 エントリ追記する（なければ作る）。各エントリに連番の ID（`IMP-001` 形式）を振る。項目は ID / Date / Goal / Model / Prompt summary / Context / Failed check / Cause（`underspecified-goal` / `missing-check` / `model-limit` / `unknown`）/ Retry when / Status（`open` / `retried-succeeded` / `retried-failed`）/ Retry log（再挑戦の日付・モデル・結果）。書く前にユーザーに確認する。
+  - `review`: open のエントリを一覧する。underspecified-goal と missing-check は「入力やチェックを改善すれば今すぐ再挑戦できるか」を提案する。Model が現在と違うエントリを再挑戦候補にする。一覧に出すのは Status が `open` と `retried-failed` のものだけ。
+  - `resolve <ID>`: ユーザーが申告した再挑戦の結果を Retry log に追記し、Status を `retried-succeeded` か `retried-failed` に更新する。自動の再挑戦はしない。更新前にユーザーに確認する。
 - `commands/learn.md` の Notes に「失敗の記録は `/impossible`」と 1 行足す。
 - README.md（`:436` の件数 21→22、コマンド表、`:1185`）、README.en.md（`:56`、`:292-308`、`:458`）、CHANGELOG（**0.80.0、minor**。同名の自作 `~/.claude/commands/impossible.md` は update で上書きされうると注記。根拠は `lib/update.sh:1702-1706`）。
 - profile: minimal は配布しない。standard と full は配布する（`INSTALL_COMMANDS`）。新しい `ENABLE_*` はない。
 - i18n: 不要（commands は i18n の対象外）。README は ja/en を揃える。
 
 ### テストと Done
-- `tests/unit/test-content-cleanup.sh` に追加: ファイルが存在し 80 行以下であること、`IMPOSSIBLE.md` / `Failed check` / `Retry when` / `Cause` を含むこと。
+- `tests/unit/test-content-cleanup.sh` に追加: ファイルが存在し 80 行以下であること、`IMPOSSIBLE.md` / `Failed check` / `Retry when` / `Cause` / `resolve` / `retried-succeeded` を含むこと。
 - 新規: `ls commands/*.md | wc -l` と README.md・README.en.md の件数表記が一致するテスト（いまは件数を検査するテストがない）。
 - `git diff --name-only main` に `features/` `lib/` `wizard/` `profiles/` `i18n/` が含まれない。
 - uninstall の確認: scratch HOME で fresh install → manifest に `commands/impossible.md` が載る → `uninstall.sh` で消える。
@@ -115,7 +116,7 @@
 - `agents/planner.md` の Output: 1. Done criteria（項目ごとに確認コマンドを**提示**する。`permissionMode: plan` の subagent がどこまで実行できるかは未確認なので、実行は前提にしない。確認できない項目は `[human-check]`）→ 2. Non-goals / guardrails → 3. Verification → 4. Files likely affected → 5. Steps（小さいタスクでは省略可）→ 6. Risks, assumptions, open questions。「Prefer stating what must be true when done over scripting each step」を 1 文足す。
 - `commands/plan.md`: Steps と Output を planner.md と同じ項目名・順序にする。description の "step-by-step" を外す。formal eval が要るときは `/eval define` へ、と 1 行足す。
 - README.md:443 / README.en.md:295 の説明、CHANGELOG（既存コマンドの動作変更なので minor）。「改変済みの plan.md / planner.md は非対話の update では skip される。Append を選ぶと旧版と新版の指示が混在する」と注記。
-- テスト: 両ファイルの Output 項目名が一致すること（ずれの再発防止）。見出しの行番号順のような文言検査は入れない。既存の 80 行上限（`test-content-cleanup.sh:42-53`）と agents 合計 1600 行（`test-agent-definitions.sh:5-13`）は維持する。
+- テスト: 両ファイルの `## Output` 節から箇条書きの項目を順に抽出し、期待する順序のリスト（Done criteria → Non-goals → Verification → Files → Steps → Risks）と比較する（固定の行番号には依存しない）。候補 2 で planner.md だけを変える場合は planner.md だけを検査する。既存の 80 行上限（`test-content-cleanup.sh:42-53`）と agents 合計 1600 行（`test-agent-definitions.sh:5-13`）は維持する。
 
 ## 5. 候補 3: revert rate 集計
 
@@ -162,11 +163,12 @@
 - `skills/verification-loop/SKILL.md`
   - Output Format の各行に `— evidence: <command> → <key output line>` を付ける。`Commands run:` / `Not verified (reason):` / `Residual risk:` の欄を足す。
   - 「UI 変更でテストランナーやブラウザツールがスクリーンショット・トレースを出力した場合はリポジトリ相対パスで書く。出力がなければ Not verified に書く」と 1 文足す（`rules/security.md:3` に合わせ、絶対パスを避ける）。
-  - Phase 6 を `git diff HEAD --stat` / `git diff HEAD --name-only` に直す。pre-pr ではベースブランチとの比較も併記する。
+  - Phase 5（Security Scan）と Phase 6（Diff Review）の確認対象を揃える。追跡済みの変更は `git diff HEAD`（staged と unstaged の両方）、未追跡ファイルは `git ls-files --others --exclude-standard` で列挙して中身を確認する。pre-pr ではベースブランチとの差分（`git diff <base>...HEAD`）も確認する。
+  - 各項目の状態に `PASS` / `FAIL` に加えて `NOT RUN`（理由必須）と `N/A`（そのプロジェクトに該当の仕組みがない。理由必須）を認め、実行モード（quick / full / pre-commit / pre-pr）をレポートに書く。`READY for PR` は full か pre-pr で実行し、FAIL がなく、Build と Tests が `NOT RUN` でない場合に限る。quick の結果からは READY を出さない。
   - frontmatter（`:1-5`）は変えない。
-- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。
+- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。各モードの説明（quick / full / pre-commit / pre-pr）は残す。
 - CHANGELOG（既存コマンドの出力変更なので minor）。「改変済みのファイルには非対話の update では反映されない」と注記。README は出力項目に触れていないので変更しない。
-- テスト: 両ファイルに `Commands run` / `Not verified` / `Residual risk` が、SKILL.md に `evidence` があることを確認する（肯定側だけ。否定の grep は言い回しを変えるだけで抜けられるので入れない）。frontmatter に差分がないこと。
+- テスト: 出力項目は skill 側に集約して検査する（SKILL.md に `Commands run` / `Not verified` / `Residual risk` / `evidence` / `NOT RUN` / `git ls-files --others --exclude-standard` / `git diff HEAD` があること）。command 側は、skill を参照していることと 4 モードの説明が残っていることを検査し、項目一覧を重複して持たせない。否定の grep は言い回しを変えるだけで抜けられるので入れない。frontmatter に差分がないこと。
 
 ## 7. 候補 5: `/ambition`（30 で割る演習）
 
@@ -195,7 +197,7 @@
 - **事実**: 「目標＋ガードレール＋Done＋チェック方法」を 1 つにまとめた型は、agents・rules・commands・skills のどこにもない（`definition of done` / `acceptance` / `stop condition` で grep して 0 件）。`skills/prompt-patterns/SKILL.md:93-101` の Phase-wise Gated Plan は手順を並べる型で、記事の "Don't script the steps" とは逆向き。手順を指定しない型は `:79-83` の Bug→Fix の 1 行だけ。
 - **判断**: 記事の中心的な主張を、エージェントに渡すプロンプトの型として残す最小の手段。本文の追記なので常駐コストは増えない（§2）。行動が変わるかは測っていないので、効果は小と見込む。
 - **設計**: `skills/prompt-patterns/SKILL.md` の本文に "Goal-and-Check Brief" を 1 節追記する。要素は Goal / Guardrails / Done（機械で確認できる条件、できなければ human-check）/ Check（実行するコマンド）/ Escalate when。「手順は書かない」と明記し、Gated Plan との使い分けを 1 行添える。`/plan` は名指ししない（優先関係が未確認のため）。frontmatter は変えない。README に個別の記述はないので変更不要。CHANGELOG は patch（動作が変わらない本文追記。PR で理由を書く）。
-- **テスト**: 節の見出しと 3 要素の存在、frontmatter に差分がないこと。
+- **テスト**: 節の見出しと 5 要素（Goal / Guardrails / Done / Check / Escalate when）の存在、frontmatter に差分がないこと。
 
 ### 6C. 根拠に基づく PR レビュー・小さい PR・ブランチごとの CI の規約 → **却下**
 - `rules/git-workflow.md:4,6`、`rules/testing.md:5`、`agents/code-reviewer.md:17`、`commands/verify.md:21-27`、`commands/orchestrate.md:17,36-39` で既にカバーされている。ブランチ CI・preview・feature flag は対象プロジェクトのインフラで、キットの範囲外。
@@ -222,8 +224,11 @@
 ### Phase 2 全体の Done（依頼文の完了条件をこの設計に当てはめたもの）
 - `git ls-files -z '*.sh' | xargs -0 -n 1 shellcheck -S warning` が通る。
 - `bash tests/run-unit-tests.sh`、`bash tests/run-scenarios.sh`、`bash tests/run-mdm-tests.sh`（単独実行）が通る。fonts の既知の FAIL は main でも同じ結果になることを差分で確認する。
-- `setup.sh --dry-run` と `--update --dry-run` の差分が、`commands/impossible.md`、`commands/plan.md`、`commands/verify.md`、`agents/planner.md`、`skills/verification-loop/SKILL.md`、`skills/prompt-patterns/SKILL.md` に限られる。
-- minimal には `impossible.md` が配られず、`planner.md` の変更は届く。standard と full には全部届く。settings.json は 3 profile とも変化しない。
+- 配布物の差分を main と比べる。`--dry-run` は「実環境 vs シミュレーション」の比較なので（`lib/dryrun.sh:114`）、main との比較基準には使わない。代わりに次で確認する。
+  - fresh: profile ごとに、main の checkout と本ブランチの checkout からそれぞれ空の scratch HOME へ `setup.sh --non-interactive --profile=<p>`（fonts・ghostty・plugins は無効）で導入し、`~/.claude` を比較する。差分（manifest・snapshot などのメタデータを除く）が `commands/impossible.md`、`commands/learn.md`、`commands/verify.md`、`skills/verification-loop/SKILL.md`、`skills/prompt-patterns/SKILL.md` と、候補 2 を実装した場合の `agents/planner.md`（と `commands/plan.md`）に限られる。settings.json と CLAUDE.md には差分がない。
+  - update: main で導入した scratch HOME に対し、本ブランチの `setup.sh --update --dry-run` と `setup.sh --update --non-interactive` を実行し、更新されるファイルが上の一覧に限られる。
+  - `setup.sh --dry-run` と `setup.sh --update --dry-run` そのものも実行し、エラーなく終わることと出力内容を記録する。
+- minimal には `impossible.md` と commands/skills の変更が配られない。候補 2 を実装した場合は `planner.md` の変更だけが届く。standard と full には全部届く。
 - uninstall で `commands/impossible.md` が消える（manifest に載る）。
 - README.md と README.en.md の件数・説明が揃う。
 
