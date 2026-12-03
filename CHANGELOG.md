@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.79.3] - 2026-12-04
+
+### Fixed
+- **CI の ShellCheck がシェルスクリプトを変更するすべての PR で失敗する問題を修正**: `.github/workflows/shellcheck.yml` の `ludeeus/action-shellcheck` は ShellCheck の最新安定版を毎回取得する。その最新版（手元の 0.12.0 で同じ結果を再現）で追加・強化された検査により、既存コードで 48 件の警告（SC2337 が 46 件、SC2093 が 2 件）が出て、2026-10-08 以降に `.sh` を変更する PR がすべて失敗していた。48 件を直し、`git ls-files -z '*.sh' | xargs -0 -n 1 shellcheck -S warning` の警告を 0 件にした
+- **`grep -q` がパイプの途中で終了したときに、一致したのに「一致しない」と判定しうる問題を修正（SC2337、46 件）**: すべてのスクリプトは `set -o pipefail` で動く。`printf '%s' "$value" | grep -q ...` の形では、`grep -q` が一致した時点で入力を読み終える前に終了すると、書き込み側が SIGPIPE で終了し、`pipefail` によりパイプ全体が失敗扱いになる。入力が大きい場合に起きうる（数百 KB の入力で再現。実際の入力である codesign の出力・UID・git ref・URL は数 KB 以下のため、通常は起きない）。起きた場合は、署名済みのバイナリを「署名が検証できない」と判定するなど、安全側の誤判定になる
+  - **修正**: grep に渡すデータが変数の場合は `grep ... < <(printf '%s' "$value")` の形にした。grep に渡すバイト列（`printf '%s'` か `printf '%s\n'` か）、grep のパスとオプション、`&&` / `||` / `if` の構造は変えていない。対象は、Claude Code CLI・Node.js・Ghostty の codesign 検証（`setup.sh`、`lib/prerequisites.sh`、`mdm/install-mdm.sh`、`mdm/detect-mdm.sh`）、MDM の UID・git ref・Homebrew pkg の URL と署名の検証（`mdm/install-mdm.sh`）、`uninstall.sh` の Codex MCP 検出、`features/tmux-hooks/scripts/check-bash.sh` の dev server 判定
+  - **書き込み側がコマンドの場合**: `_has_legacy_mcp`（`lib/codex-setup.sh`）と `_bash_profile_sources_bashrc`（`lib/prerequisites.sh`）は、パイプの左側が `claude mcp list` / `grep -Ev` というコマンドで、`pipefail` によりその失敗も「偽」になっていた。出力を変数に取り込んでから照合する形にし、コマンドが失敗したら偽を返す挙動を明示的に保った
+  - **パイプを残した箇所**: `_prereq_tree_acl_safe`（`lib/prerequisites.sh`）は、パイプの直後に `PIPESTATUS` を読み、`ls` が成功して grep が一致しなかった場合だけを真とする。SIGPIPE が起きるのは一致した場合だけで、その場合は結果がもともと偽になるため、競合は結果に影響しない。理由をコメントに書いて `# shellcheck disable=SC2337` を付けた
+- **Bash 4 以上への再実行（re-exec）に失敗したとき、案内を出さずに終了していた問題を修正（SC2093）**: macOS の Bash 3.2 で `setup.sh` を実行すると、`check_bash4`（`lib/prerequisites.sh`）は Bash 4 以上を見つけて `exec` で `setup.sh` を再実行する。`exec` の後ろには失敗時のエラー処理があったが、非対話シェルは `exec` に失敗するとその場で終了するため、このエラー処理に到達せず、`setup.sh` の「Bash 4+ is required ...」と手動インストールの案内も表示されなかった（Bash 自身のエラーメッセージだけが出て、終了コード 126 / 127 で終わる）。再実行の処理を `_reexec_setup_under_bash` にまとめ、`exec` の間だけ `execfail` を有効にし `set -e` を外すようにした（`set -e` が有効だと、`execfail` を設定していても `exec` の失敗でシェルが終了することを Bash 3.2 と 5.x で確認した）。失敗すると「Failed to re-exec under ...」を表示して 1 を返し、`setup.sh` の案内が表示される。`exec` に成功した場合は、新しいプロセスにこれらの設定は引き継がれない
+- **回帰テスト**: `tests/unit/test-prerequisites.sh` に 2 件追加した。`/bin/bash`（3.2）と Bash 4 以上のそれぞれで、`set -euo pipefail` の子シェルから存在しないパスへの再実行を試み、1 が返ってエラーが表示されること、`execfail` が元に戻り `set -e` が復元されることを確認する（修正前の `exec` の書き方では、子シェルが再実行の失敗時点で終了する）。SC2337 の修正はリポジトリ全体の ShellCheck（CI）で拘束される
+- **MDM**: `mdm/install-mdm.sh` と `mdm/detect-mdm.sh` を変更したため、MDM 配布環境はこのリリースの `mdm/install-mdm.sh` + `mdm/render-expected.py` を trust bundle として配布し直す（通常のリリース更新と同じ手順）。`KIT_MDM_EXPECTED_POLICY_SHA256` は変わらない（policy は profile・言語・エディタ・必須コンポーネントから描画され、スクリプトの内容を含まない）。配備されるファイルのうち内容が変わるのは `~/.claude/hooks/tmux-hooks/check-bash.sh` だけ
+
 ## [0.79.2] - 2026-10-08
 
 ### Fixed

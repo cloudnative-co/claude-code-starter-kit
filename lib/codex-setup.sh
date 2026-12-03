@@ -396,7 +396,10 @@ _has_codex_plugin() {
 }
 
 _has_legacy_mcp() {
-  command -v claude &>/dev/null && _claude_cli mcp list 2>/dev/null | grep -qw "codex" 2>/dev/null
+  local _mcp_list=""
+  command -v claude &>/dev/null \
+    && _mcp_list="$(_claude_cli mcp list 2>/dev/null)" \
+    && grep -qw "codex" < <(printf '%s\n' "$_mcp_list") 2>/dev/null
 }
 
 _install_codex_plugin() {

@@ -1786,7 +1786,7 @@ if command -v claude &>/dev/null; then
   # plugin-list helper above — a bare `grep -qw "codex"` would also
   # false-positive on e.g. "codex-tools: ...".
   _codex_mcp_list="$(claude mcp list </dev/null 2>/dev/null || true)"
-  if echo "$_codex_mcp_list" | grep -qE '^codex:' 2>/dev/null; then
+  if grep -qE '^codex:' < <(echo "$_codex_mcp_list") 2>/dev/null; then
     printf "\n"
     read -r -p "$STR_CODEX_MCP_REMOVE_ASK" _codex_mcp_confirm
     case "$_codex_mcp_confirm" in
