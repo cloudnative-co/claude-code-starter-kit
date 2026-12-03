@@ -151,7 +151,7 @@
 ### 事実
 - `commands/verify.md:10` は verification-loop を「source of truth for phases and reporting」としている。それなのに、自前の Output（Commands run / Skipped checks with reasons / Residual risk、`:21-27`）は skill 側の出力形式（`skills/verification-loop/SKILL.md:69-85`、Build〜Diff の PASS/FAIL と READY 判定だけ）より項目が多い。
 - 「確認していないことを理由付きで報告する」は、常時ロードの `rules/testing.md:5` が全 profile で既にカバーしている。テスト件数の報告も `SKILL.md:39-43` にある。足りないのは「その数字をどのコマンドのどの出力から得たか」。
-- `SKILL.md:56-57` の `git diff --stat` / `git diff HEAD~1 --name-only` は、staged の変更を見落とし、直前コミットとの比較になる。根拠の元データとして不正確。
+- `SKILL.md:56-57` の Diff Review には問題が 2 つある。`git diff --stat` は staged の変更を対象にしない。`git diff HEAD~1 --name-only` は staged も含むが、直前のコミットの変更まで混ざり、未追跡ファイルは出ない。どちらも根拠の元データとして不正確。
 - スクリーンショットへの言及は e2e 系の「診断に役立つときだけ」（`agents/e2e-runner.md:17`）だけ。キットはブラウザ自動化手段を配っていない。
 
 ### 判断
@@ -169,9 +169,10 @@
   - 全体判定は 3 値とする。対象内のチェックに `FAIL` があれば `FAIL`、`FAIL` はないが対象内に `NOT RUN` があれば `INCOMPLETE`、すべて `PASS` か理由付きの `N/A` なら `PASS`。
   - `READY for PR` を出せるのは pre-pr だけとする。条件は次のすべて。(1) 全体判定が `PASS`。(2) ベースブランチとの差分（`git diff <base>...HEAD`）を Security と Diff の対象に含めた。(3) 検証の時点で作業ツリーがクリーン（`git status --porcelain` が空。未コミットの修正に依存したテスト結果を PR の根拠にしないため）。(4) 検証したコミットの SHA をレポートに書く。どれか 1 つでも欠ければ、またはベースブランチを特定できなければ `NOT READY` とする。quick・full・pre-commit は PR の可否を判定しない。
   - frontmatter（`:1-5`）は変えない。
-- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。各モードの説明（quick / full / pre-commit / pre-pr）は残す。ファイル単位の update で skill だけが旧版のまま残る環境に備え、「skill のテンプレートに欄がなくても、実行したコマンド・未検証の項目と理由・残るリスクは必ず報告する」という 1 文の互換指示を残す（項目一覧の全文は重複させない）。
+- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。各モードの説明（quick / full / pre-commit / pre-pr）は残す。ファイル単位の update で skill だけが旧版のまま残る環境に備え、「skill のテンプレートに欄がなくても、実行したコマンド・未検証の項目と理由・残るリスクは必ず報告する」という 1 文の互換指示を残す（項目一覧の全文は重複させない）。互換の保証はこの報告項目に限る。片方だけ旧版のまま残った環境では、全体判定の語彙（旧 `PASS/FAIL`・旧 `READY/NOT READY`）が旧版のものになりうる。判定規則を両ファイルに重複させるとずれの原因になるため、この制限は受け入れ、CHANGELOG に「`verify.md` と `verification-loop/SKILL.md` のどちらかを改変している場合は、もう片方との整合を Diff で確認すること」と書く。
 - CHANGELOG（既存コマンドの出力変更なので minor）。「改変済みのファイルには非対話の update では反映されない」と注記。README は出力項目に触れていないので変更しない。
-- テスト: 出力項目は skill 側に集約して検査する（SKILL.md に `Commands run` / `Not verified` / `Residual risk` / `evidence` / `NOT RUN` / `git ls-files --others --exclude-standard` / `git diff HEAD` があること）。command 側は、skill を参照していること、4 モードの説明、互換指示の 1 文が残っていることを検査し、項目一覧を重複して持たせない。否定の grep は言い回しを変えるだけで抜けられるので入れない。frontmatter に差分がないこと。
+- テスト（静的）: 出力項目と判定規則は skill 側に集約して検査する。SKILL.md に `Commands run` / `Not verified` / `Residual risk` / `evidence` / `NOT RUN` / `N/A` / `SKIPPED (mode)` / `INCOMPLETE` / `git ls-files --others --exclude-standard` / `git diff HEAD` / `git status --porcelain` / 検証 SHA の記載 / ベース不明時の `NOT READY` があること。判定規則は SKILL.md 内に期待判定表（FAIL あり → FAIL、対象内 NOT RUN → INCOMPLETE、理由付き N/A のみ → PASS、quick → PR 判定なし、ベース不明 → NOT READY、作業ツリーが dirty → NOT READY、SHA 未記録 → NOT READY）として書き、テストはその行の存在を確認する。静的テストは規則が書かれていることしか保証しない。
+- テスト（実セッション、human-check）: 実際の Claude Code で `/verify quick` と `/verify pre-pr`（dirty な作業ツリー）を 1 回ずつ実行し、レポートが規則どおりかを確認して結果を記録する。実行できなければ「未確認」と報告する。command 側は、skill を参照していること、4 モードの説明、互換指示の 1 文が残っていることを検査し、項目一覧を重複して持たせない。否定の grep は言い回しを変えるだけで抜けられるので入れない。frontmatter に差分がないこと。
 
 ## 7. 候補 5: `/ambition`（30 で割る演習）
 
@@ -228,7 +229,7 @@
 - `git ls-files -z '*.sh' | xargs -0 -n 1 shellcheck -S warning` が通る。
 - `bash tests/run-unit-tests.sh`、`bash tests/run-scenarios.sh`、`bash tests/run-mdm-tests.sh`（単独実行）が通る。fonts の既知の FAIL は main でも同じ結果になることを差分で確認する。
 - 配布物の差分を main と比べる。`--dry-run` は「実環境 vs シミュレーション」の比較なので（`lib/dryrun.sh:114`）、main との比較基準には使わない。代わりに次で確認する。
-  - fresh: profile ごとに、main の checkout と本ブランチの checkout からそれぞれ空の scratch HOME へ `setup.sh --non-interactive --profile=<p>`（fonts・ghostty・plugins は無効）で導入し、`~/.claude` を比較する。比較用のコピーでは、それぞれの scratch HOME の絶対パスを共通のプレースホルダーに置換してから比べる（settings.json などには `__HOME__` が実パスとして埋め込まれるため。`lib/json-builder.sh:54`）。置換以外の除外はしない。差分（manifest・snapshot などのメタデータを除く）が `commands/impossible.md`、`commands/learn.md`、`commands/verify.md`、`skills/verification-loop/SKILL.md`、`skills/prompt-patterns/SKILL.md` と、候補 2 を実装した場合の `agents/planner.md`（と `commands/plan.md`）に限られる。settings.json と CLAUDE.md には差分がない。
+  - fresh: profile ごとに、main の checkout と本ブランチの checkout からそれぞれ空の scratch HOME へ `setup.sh --non-interactive --profile=<p> --fonts=false --ghostty=false --codex-plugin=false --plugins=` で導入し（`tests/helpers.sh:35-88` と同じく `WCE_SKIP_NPM_INSTALL=1`・`SAFETY_NET_SKIP_NPM_INSTALL=1`・ダミーの `claude` を PATH に置き、HOME 外への導入と npm の通信を止める）、`~/.claude` を比較する。比較用のコピーでは、それぞれの scratch HOME の絶対パスを共通のプレースホルダーに置換してから比べる（settings.json などには `__HOME__` が実パスとして埋め込まれるため。`lib/json-builder.sh:54`）。比較の対象は「配布ファイルの集合」とし、manifest の `files` に載るパスとその内容で比べる。manifest・snapshot・バックアップ・ログ（`logs/` など実行時に生成されるもの）は比較の対象外と明記する。差分が `commands/impossible.md`、`commands/learn.md`、`commands/verify.md`、`skills/verification-loop/SKILL.md`、`skills/prompt-patterns/SKILL.md` と、候補 2 を実装した場合の `agents/planner.md`（と `commands/plan.md`）に限られる。settings.json と CLAUDE.md には差分がない。
   - update: main で導入した scratch HOME に対し、本ブランチの `setup.sh --update --dry-run` と `setup.sh --update --non-interactive` を実行する。判定は「更新の前後で内容（バイト）が変わった配布ファイルが上の一覧に限られる」で行う。未改変ファイルは内容が同じでもコピーされて更新一覧に載るため（`lib/update.sh:1771`, `:2755`）、更新ログ・件数・mtime は判定に使わない。
   - 混在 update: main で導入した後に、(a) `commands/verify.md` だけを利用者が改変した環境、(b) `skills/verification-loop/SKILL.md` だけを改変した環境（候補 2 を実装した場合は `agents/planner.md` だけを改変した環境も）を作り、非対話の update を実行する。改変したファイルは保持され、残りは更新されること、どの組み合わせでも未検証項目と残るリスクを報告する指示が失われないことを確認する。
   - `setup.sh --dry-run` と `setup.sh --update --dry-run` そのものも実行し、エラーなく終わることと出力内容を記録する。
