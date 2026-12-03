@@ -163,7 +163,7 @@
 - `skills/verification-loop/SKILL.md`
   - Output Format の各行に `— evidence:` を付ける。自動チェックは `<command> → <key output line>`、内容のレビュー（スキャナーがない場合の Security、Diff Review）は「確認した範囲・ファイル位置と具体的な所見」を根拠とする。差分を取得しただけではレビューの PASS にしない、と 1 文書く。`Commands run:` / `Not verified (reason):` / `Residual risk:` の欄を足す。
   - 「UI 変更でテストランナーやブラウザツールがスクリーンショット・トレースを出力した場合はリポジトリ相対パスで書く。出力がなければ Not verified に書く」と 1 文足す（`rules/security.md:3` に合わせ、絶対パスを避ける）。
-  - Phase 5（Security Scan）と Phase 6（Diff Review）の確認対象を揃える。追跡済みの変更は `git diff HEAD`（staged と unstaged の両方）、未追跡ファイルは `git ls-files --others --exclude-standard` で列挙して中身を確認する。pre-pr ではベースブランチとの差分（`git diff <base>...HEAD`）も確認する。
+  - Phase 5（Security Scan）と Phase 6（Diff Review）の確認対象を揃える。追跡済みの変更は `git diff HEAD`（staged と unstaged の両方）、未追跡ファイルは `git ls-files --others --exclude-standard` で列挙して中身を確認する。pre-pr ではベースブランチとの差分（`git diff <base>...HEAD`）も確認する。pre-commit では次のコミットに入る内容として `git diff --cached` も Security の対象にする。index と作業ツリーが異なる場合は、テスト結果が作業ツリーに対するものであることを書き、コミット対象の動作は Not verified に入れる。
   - 各項目の状態に `PASS` / `FAIL` に加えて `NOT RUN`（理由必須）と `N/A`（そのプロジェクトに該当の仕組みがない。理由必須）を認め、実行モード（quick / full / pre-commit / pre-pr）をレポートに書く。
   - モードごとの対象チェックを定める。quick = Build（＋型検査があれば Types）、pre-commit = Build / Types / Lint / Tests / Security、full と pre-pr = 6 項目すべて。モードの対象外のチェックは `SKIPPED (mode)` と書き、全体判定に影響させない。
   - 全体判定は 3 値とする。対象内のチェックに `FAIL` があれば `FAIL`、`FAIL` はないが対象内に `NOT RUN` があれば `INCOMPLETE`、すべて `PASS` か理由付きの `N/A` なら `PASS`。
