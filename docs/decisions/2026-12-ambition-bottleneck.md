@@ -115,8 +115,8 @@
 - **着手前に確認**: 実 CLI で `/plan <小タスク>` を 1 回実行し、キットの plan.md と組み込み plan mode のどちらが起動するかを記録する。組み込みが勝つなら planner.md だけの変更に縮める。
 - `agents/planner.md` の Output: 1. Done criteria（項目ごとに確認コマンドを**提示**する。`permissionMode: plan` の subagent がどこまで実行できるかは未確認なので、実行は前提にしない。確認できない項目は `[human-check]`）→ 2. Non-goals / guardrails → 3. Verification → 4. Files likely affected → 5. Steps（小さいタスクでは省略可）→ 6. Risks, assumptions, open questions。「Prefer stating what must be true when done over scripting each step」を 1 文足す。
 - `commands/plan.md`: Output の詳細は持たず、「planner の Output 形式に従う」と参照する。ただし `INSTALL_AGENTS` と `INSTALL_COMMANDS` は独立した設定で（`wizard/registry.sh:16`、`lib/deploy.sh:2152`）、planner がない構成もありうる。そのため「planner agent が使えない場合は、Done criteria → Non-goals → Verification → Files → Steps → Risks の順で自分で書く」という 1 行のフォールバックを置く。description の "step-by-step" を外す。formal eval が要るときは `/eval define` へ、と 1 行足す。
-- README.md:443 / README.en.md:295 の説明、CHANGELOG（既存コマンドの動作変更なので minor）。「改変済みの plan.md / planner.md は非対話の update では skip される。Append を選ぶと旧版と新版の指示が混在する」と注記。
-- テスト: planner.md の `## Output` 節から箇条書きの項目を順に抽出し、期待する順序のリスト（Done criteria → Non-goals → Verification → Files → Steps → Risks）と比較する（固定の行番号には依存しない）。plan.md は planner を参照していること、フォールバック行の順序が planner.md と同じであることを検査する。既存の 80 行上限（`test-content-cleanup.sh:42-53`）と agents 合計 1600 行（`test-agent-definitions.sh:5-13`）は維持する。
+- README.md:443 / README.en.md:295 の説明（plan.md も変更した場合のみ）、CHANGELOG（既存コマンドの動作変更なので minor）。「改変済みの plan.md / planner.md は非対話の update では skip される。Append を選ぶと旧版と新版の指示が混在する」と注記。
+- テスト: planner.md の `## Output` 節から箇条書きの項目を順に抽出し、期待する順序のリスト（Done criteria → Non-goals → Verification → Files → Steps → Risks）と比較する（固定の行番号には依存しない）。`commands/plan.md` も変更した場合に限り、plan.md が planner を参照していること、フォールバック行の順序が planner.md と同じであることを検査する（planner.md だけを変える分岐では plan.md と README の説明は変更しない）。既存の 80 行上限（`test-content-cleanup.sh:42-53`）と agents 合計 1600 行（`test-agent-definitions.sh:5-13`）は維持する。
 
 ## 5. 候補 3: revert rate 集計
 
@@ -169,10 +169,10 @@
   - 全体判定は 3 値とする。対象内のチェックに `FAIL` があれば `FAIL`、`FAIL` はないが対象内に `NOT RUN` があれば `INCOMPLETE`、すべて `PASS` か理由付きの `N/A` なら `PASS`。
   - `READY for PR` を出せるのは pre-pr だけとする。条件は次のすべて。(1) 全体判定が `PASS`。(2) ベースブランチとの差分（`git diff <base>...HEAD`）を Security と Diff の対象に含めた。(3) 検証の時点で作業ツリーがクリーン（`git status --porcelain` が空。未コミットの修正に依存したテスト結果を PR の根拠にしないため）。(4) 検証したコミットの SHA をレポートに書く。どれか 1 つでも欠ければ、またはベースブランチを特定できなければ `NOT READY` とする。quick・full・pre-commit は PR の可否を判定しない。
   - frontmatter（`:1-5`）は変えない。
-- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。各モードの説明（quick / full / pre-commit / pre-pr）は残す。ファイル単位の update で skill だけが旧版のまま残る環境に備え、「skill のテンプレートに欄がなくても、実行したコマンド・未検証の項目と理由・残るリスクは必ず報告する」という 1 文の互換指示を残す（項目一覧の全文は重複させない）。互換の保証はこの報告項目に限る。片方だけ旧版のまま残った環境では、全体判定の語彙（旧 `PASS/FAIL`・旧 `READY/NOT READY`）が旧版のものになりうる。判定規則を両ファイルに重複させるとずれの原因になるため、この制限は受け入れ、CHANGELOG に「`verify.md` と `verification-loop/SKILL.md` のどちらかを改変している場合は、もう片方との整合を Diff で確認すること」と書く。
+- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。各モードの説明（quick / full / pre-commit / pre-pr）は残す。ファイル単位の update で skill だけが旧版のまま残る環境に備え、「skill のテンプレートに欄がなくても、実行したコマンド・未検証の項目と理由・残るリスクは必ず報告する」という 1 文の互換指示を残す（項目一覧の全文は重複させない）。commands と skills は独立して配布されるため（`lib/deploy.sh:2154`、`INSTALL_COMMANDS=true`・`INSTALL_SKILLS=false` が成立する）、「skill が利用できない場合は、その旨を報告し全体判定を `INCOMPLETE` とする」という 1 文のフォールバックも置く。互換の保証はこの報告項目に限る。片方だけ旧版のまま残った環境では、全体判定の語彙（旧 `PASS/FAIL`・旧 `READY/NOT READY`）が旧版のものになりうる。判定規則を両ファイルに重複させるとずれの原因になるため、この制限は受け入れ、CHANGELOG に「`verify.md` と `verification-loop/SKILL.md` のどちらかを改変している場合は、もう片方との整合を Diff で確認すること」と書く。
 - CHANGELOG（既存コマンドの出力変更なので minor）。「改変済みのファイルには非対話の update では反映されない」と注記。README は出力項目に触れていないので変更しない。
 - テスト（静的）: 出力項目と判定規則は skill 側に集約して検査する。SKILL.md に `Commands run` / `Not verified` / `Residual risk` / `evidence` / `NOT RUN` / `N/A` / `SKIPPED (mode)` / `INCOMPLETE` / `git ls-files --others --exclude-standard` / `git diff HEAD` / `git status --porcelain` / 検証 SHA の記載 / ベース不明時の `NOT READY` があること。判定規則は SKILL.md 内に期待判定表（FAIL あり → FAIL、対象内 NOT RUN → INCOMPLETE、理由付き N/A のみ → PASS、quick → PR 判定なし、ベース不明 → NOT READY、作業ツリーが dirty → NOT READY、SHA 未記録 → NOT READY）として書き、テストはその行の存在を確認する。静的テストは規則が書かれていることしか保証しない。
-- テスト（実セッション、human-check）: 実際の Claude Code で `/verify quick` と `/verify pre-pr`（dirty な作業ツリー）を 1 回ずつ実行し、レポートが規則どおりかを確認して結果を記録する。実行できなければ「未確認」と報告する。command 側は、skill を参照していること、4 モードの説明、互換指示の 1 文が残っていることを検査し、項目一覧を重複して持たせない。否定の grep は言い回しを変えるだけで抜けられるので入れない。frontmatter に差分がないこと。
+- テスト（実セッション、human-check）: 実際の Claude Code で `/verify quick` と `/verify pre-pr`（dirty な作業ツリー）を 1 回ずつ実行し、レポートが規則どおりかを確認して結果を記録する。実行できなければ「未確認」と報告する。command 側は、skill を参照していること、4 モードの説明、互換指示の 1 文、skill 不在時のフォールバックが残っていることを検査し、項目一覧を重複して持たせない。否定の grep は言い回しを変えるだけで抜けられるので入れない。frontmatter に差分がないこと。
 
 ## 7. 候補 5: `/ambition`（30 で割る演習）
 
@@ -233,7 +233,7 @@
   - update: main で導入した scratch HOME に対し、本ブランチの `setup.sh --update --dry-run` と `setup.sh --update --non-interactive` を実行する。判定は「更新の前後で内容（バイト）が変わった配布ファイルが上の一覧に限られる」で行う。未改変ファイルは内容が同じでもコピーされて更新一覧に載るため（`lib/update.sh:1771`, `:2755`）、更新ログ・件数・mtime は判定に使わない。
   - 混在 update: main で導入した後に、(a) `commands/verify.md` だけを利用者が改変した環境、(b) `skills/verification-loop/SKILL.md` だけを改変した環境（候補 2 を実装した場合は `agents/planner.md` だけを改変した環境も）を作り、非対話の update を実行する。改変したファイルは保持され、残りは更新されること、どの組み合わせでも未検証項目と残るリスクを報告する指示が失われないことを確認する。
   - `setup.sh --dry-run` と `setup.sh --update --dry-run` そのものも実行し、エラーなく終わることと出力内容を記録する。
-- 候補 2 を実装した場合は、`INSTALL_AGENTS=false`・`INSTALL_COMMANDS=true` の保存設定（`--config` で指定）で fresh と update を実行し、plan.md が配られ planner.md が配られないこと、plan.md にフォールバックがあることを確認する。
+- 候補 2 で `commands/plan.md` も変更した場合は、`INSTALL_AGENTS=false`・`INSTALL_COMMANDS=true` の保存設定（`--config` で指定）で fresh と update を実行し、plan.md が配られ planner.md が配られないこと、plan.md にフォールバックがあることを確認する。
 - minimal には `impossible.md` と commands/skills の変更が配られない。候補 2 を実装した場合は `planner.md` の変更だけが届く。standard と full には全部届く。
 - uninstall で `commands/impossible.md` が消える（manifest に載る）。
 - README.md と README.en.md の件数・説明が揃う。
