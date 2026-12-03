@@ -114,9 +114,9 @@
 ### 設計概要
 - **着手前に確認**: 実 CLI で `/plan <小タスク>` を 1 回実行し、キットの plan.md と組み込み plan mode のどちらが起動するかを記録する。組み込みが勝つなら planner.md だけの変更に縮める。
 - `agents/planner.md` の Output: 1. Done criteria（項目ごとに確認コマンドを**提示**する。`permissionMode: plan` の subagent がどこまで実行できるかは未確認なので、実行は前提にしない。確認できない項目は `[human-check]`）→ 2. Non-goals / guardrails → 3. Verification → 4. Files likely affected → 5. Steps（小さいタスクでは省略可）→ 6. Risks, assumptions, open questions。「Prefer stating what must be true when done over scripting each step」を 1 文足す。
-- `commands/plan.md`: Steps と Output を planner.md と同じ項目名・順序にする。description の "step-by-step" を外す。formal eval が要るときは `/eval define` へ、と 1 行足す。
+- `commands/plan.md`: Output の一覧を重複して持たず、「planner の Output 形式に従う」と参照する形にする（planner.md は全 profile に配られるので参照先は常にある。片方だけ改変されて update で保持された場合も、plan.md と planner.md で指示が二重にならない）。description の "step-by-step" を外す。formal eval が要るときは `/eval define` へ、と 1 行足す。
 - README.md:443 / README.en.md:295 の説明、CHANGELOG（既存コマンドの動作変更なので minor）。「改変済みの plan.md / planner.md は非対話の update では skip される。Append を選ぶと旧版と新版の指示が混在する」と注記。
-- テスト: 両ファイルの `## Output` 節から箇条書きの項目を順に抽出し、期待する順序のリスト（Done criteria → Non-goals → Verification → Files → Steps → Risks）と比較する（固定の行番号には依存しない）。候補 2 で planner.md だけを変える場合は planner.md だけを検査する。既存の 80 行上限（`test-content-cleanup.sh:42-53`）と agents 合計 1600 行（`test-agent-definitions.sh:5-13`）は維持する。
+- テスト: planner.md の `## Output` 節から箇条書きの項目を順に抽出し、期待する順序のリスト（Done criteria → Non-goals → Verification → Files → Steps → Risks）と比較する（固定の行番号には依存しない）。plan.md は planner を参照していること、独自の Output 一覧を持たないことを検査する。既存の 80 行上限（`test-content-cleanup.sh:42-53`）と agents 合計 1600 行（`test-agent-definitions.sh:5-13`）は維持する。
 
 ## 5. 候補 3: revert rate 集計
 
@@ -164,11 +164,11 @@
   - Output Format の各行に `— evidence: <command> → <key output line>` を付ける。`Commands run:` / `Not verified (reason):` / `Residual risk:` の欄を足す。
   - 「UI 変更でテストランナーやブラウザツールがスクリーンショット・トレースを出力した場合はリポジトリ相対パスで書く。出力がなければ Not verified に書く」と 1 文足す（`rules/security.md:3` に合わせ、絶対パスを避ける）。
   - Phase 5（Security Scan）と Phase 6（Diff Review）の確認対象を揃える。追跡済みの変更は `git diff HEAD`（staged と unstaged の両方）、未追跡ファイルは `git ls-files --others --exclude-standard` で列挙して中身を確認する。pre-pr ではベースブランチとの差分（`git diff <base>...HEAD`）も確認する。
-  - 各項目の状態に `PASS` / `FAIL` に加えて `NOT RUN`（理由必須）と `N/A`（そのプロジェクトに該当の仕組みがない。理由必須）を認め、実行モード（quick / full / pre-commit / pre-pr）をレポートに書く。`READY for PR` は full か pre-pr で実行し、FAIL がなく、Build と Tests が `NOT RUN` でない場合に限る。quick の結果からは READY を出さない。
+  - 各項目の状態に `PASS` / `FAIL` に加えて `NOT RUN`（理由必須）と `N/A`（そのプロジェクトに該当の仕組みがない。理由必須）を認め、実行モード（quick / full / pre-commit / pre-pr）をレポートに書く。`READY for PR` を出せるのは pre-pr だけとする。条件は、ベースブランチとの差分（`git diff <base>...HEAD`）を Security と Diff の対象に含めたうえで、すべての項目が `PASS` か理由付きの `N/A` であること。`FAIL` か `NOT RUN` が 1 つでもあれば、またはベースブランチを特定できなければ `NOT READY` とする。quick・full・pre-commit は全体を `PASS` / `FAIL` で報告し、PR の可否は判定しない。
   - frontmatter（`:1-5`）は変えない。
-- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。各モードの説明（quick / full / pre-commit / pre-pr）は残す。
+- `commands/verify.md`: 自前の Output 一覧をやめ、skill の報告形式を使うと書く（文字列 `verification-loop` は残す。`test-content-cleanup.sh:66-79` の要件）。各モードの説明（quick / full / pre-commit / pre-pr）は残す。ファイル単位の update で skill だけが旧版のまま残る環境に備え、「skill のテンプレートに欄がなくても、実行したコマンド・未検証の項目と理由・残るリスクは必ず報告する」という 1 文の互換指示を残す（項目一覧の全文は重複させない）。
 - CHANGELOG（既存コマンドの出力変更なので minor）。「改変済みのファイルには非対話の update では反映されない」と注記。README は出力項目に触れていないので変更しない。
-- テスト: 出力項目は skill 側に集約して検査する（SKILL.md に `Commands run` / `Not verified` / `Residual risk` / `evidence` / `NOT RUN` / `git ls-files --others --exclude-standard` / `git diff HEAD` があること）。command 側は、skill を参照していることと 4 モードの説明が残っていることを検査し、項目一覧を重複して持たせない。否定の grep は言い回しを変えるだけで抜けられるので入れない。frontmatter に差分がないこと。
+- テスト: 出力項目は skill 側に集約して検査する（SKILL.md に `Commands run` / `Not verified` / `Residual risk` / `evidence` / `NOT RUN` / `git ls-files --others --exclude-standard` / `git diff HEAD` があること）。command 側は、skill を参照していること、4 モードの説明、互換指示の 1 文が残っていることを検査し、項目一覧を重複して持たせない。否定の grep は言い回しを変えるだけで抜けられるので入れない。frontmatter に差分がないこと。
 
 ## 7. 候補 5: `/ambition`（30 で割る演習）
 
@@ -225,8 +225,9 @@
 - `git ls-files -z '*.sh' | xargs -0 -n 1 shellcheck -S warning` が通る。
 - `bash tests/run-unit-tests.sh`、`bash tests/run-scenarios.sh`、`bash tests/run-mdm-tests.sh`（単独実行）が通る。fonts の既知の FAIL は main でも同じ結果になることを差分で確認する。
 - 配布物の差分を main と比べる。`--dry-run` は「実環境 vs シミュレーション」の比較なので（`lib/dryrun.sh:114`）、main との比較基準には使わない。代わりに次で確認する。
-  - fresh: profile ごとに、main の checkout と本ブランチの checkout からそれぞれ空の scratch HOME へ `setup.sh --non-interactive --profile=<p>`（fonts・ghostty・plugins は無効）で導入し、`~/.claude` を比較する。差分（manifest・snapshot などのメタデータを除く）が `commands/impossible.md`、`commands/learn.md`、`commands/verify.md`、`skills/verification-loop/SKILL.md`、`skills/prompt-patterns/SKILL.md` と、候補 2 を実装した場合の `agents/planner.md`（と `commands/plan.md`）に限られる。settings.json と CLAUDE.md には差分がない。
-  - update: main で導入した scratch HOME に対し、本ブランチの `setup.sh --update --dry-run` と `setup.sh --update --non-interactive` を実行し、更新されるファイルが上の一覧に限られる。
+  - fresh: profile ごとに、main の checkout と本ブランチの checkout からそれぞれ空の scratch HOME へ `setup.sh --non-interactive --profile=<p>`（fonts・ghostty・plugins は無効）で導入し、`~/.claude` を比較する。比較用のコピーでは、それぞれの scratch HOME の絶対パスを共通のプレースホルダーに置換してから比べる（settings.json などには `__HOME__` が実パスとして埋め込まれるため。`lib/json-builder.sh:54`）。置換以外の除外はしない。差分（manifest・snapshot などのメタデータを除く）が `commands/impossible.md`、`commands/learn.md`、`commands/verify.md`、`skills/verification-loop/SKILL.md`、`skills/prompt-patterns/SKILL.md` と、候補 2 を実装した場合の `agents/planner.md`（と `commands/plan.md`）に限られる。settings.json と CLAUDE.md には差分がない。
+  - update: main で導入した scratch HOME に対し、本ブランチの `setup.sh --update --dry-run` と `setup.sh --update --non-interactive` を実行する。判定は「更新の前後で内容（バイト）が変わった配布ファイルが上の一覧に限られる」で行う。未改変ファイルは内容が同じでもコピーされて更新一覧に載るため（`lib/update.sh:1771`, `:2755`）、更新ログ・件数・mtime は判定に使わない。
+  - 混在 update: main で導入した後に、(a) `commands/verify.md` だけを利用者が改変した環境、(b) `skills/verification-loop/SKILL.md` だけを改変した環境（候補 2 を実装した場合は `agents/planner.md` だけを改変した環境も）を作り、非対話の update を実行する。改変したファイルは保持され、残りは更新されること、どの組み合わせでも未検証項目と残るリスクを報告する指示が失われないことを確認する。
   - `setup.sh --dry-run` と `setup.sh --update --dry-run` そのものも実行し、エラーなく終わることと出力内容を記録する。
 - minimal には `impossible.md` と commands/skills の変更が配られない。候補 2 を実装した場合は `planner.md` の変更だけが届く。standard と full には全部届く。
 - uninstall で `commands/impossible.md` が消える（manifest に載る）。
