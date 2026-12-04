@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.79.4] - 2026-12-04
+
+`web-content-extraction` skill の `undici` 脆弱性を解消（Dependabot alert #48〜#63）。
+
+### Security
+- **`undici` を脆弱性修正版へ更新（Dependabot #48〜#63）**: 直接依存を 8.11.2 → 8.14.0（`package.json` の `^8.10.0` 範囲内の最新）、`jsdom@29.1.1` 経由の推移依存を 7.30.0 → 7.30.3（`jsdom` の `undici@^7.25.0` 範囲内の最新）に更新（lockfile のみ更新、`package.json` は変更なし）。修正境界は 8.12.2 / 7.30.1。対象のアラート 16 件（8.x 系 8 件、7.x 系 8 件）が指す advisory 8 種を解消する
+  - **本 skill の実行経路に該当する 2 種**（いずれも直接依存の `undici` の `fetch` 経由。旧版では、悪意あるサイトや改ざんされたサイトを 1 回取得するだけで、取得を実行している CLI プロセスが異常終了しえた）: GHSA-qrxm-fqhp-jwvm（High — TLS 1.2 のサーバーが接続確立後に再ネゴシエーションして、ホスト名が一致しない別の証明書を提示すると、undici のエラー処理内の assert が捕捉されない例外になりプロセスが終了する DoS。本 skill は `scripts/defuddle-url.mjs` で任意の公開 URL へ HTTPS 接続し、advisory の回避策である TLS 1.3 固定も設定していない）、GHSA-xjj6-f33q-929c（High — `Content-Encoding` を 6 個以上並べた応答で `fetch()` 内部に未処理のエラーが発生し、呼び出し側が reject を捕捉していてもプロセスが終了する DoS。本 skill は `redirect: 'manual'` で `fetch` を呼ぶため、応答の展開処理を必ず通る）
+  - **本 skill の実行経路に該当しない 6 種**: GHSA-2m5v-pch6-74hx（High — `Agent` の `tls` オプションに渡した `checkServerIdentity` などの関数が捨てられ、独自の TLS 検証が迂回される。本 skill は `Agent` に `connect.lookup`（SSRF 対策の DNS 検査）だけを渡し、`tls` オプションは使っていない。advisory も `connect` 経由のオプションは影響を受けないとしている）、GHSA-4w7w-5xrc-9h26（High — redirect と cache interceptor の併用によるキャッシュ汚染と利用者間の漏えい）、GHSA-55wc-3pg8-jfw6（Medium — decompress interceptor の未処理例外による DoS）、GHSA-f72v-6w45-q472（Medium — Subresource Integrity のアルゴリズム名の大文字を無視することによる integrity 検証の迂回）、GHSA-4qv8-2p9j-2685（Medium — EventSource パーサーのメモリ無制限による DoS）、GHSA-9fm3-97px-rjf6（Medium — WebSocket クライアントの PONG 送信が無制限にたまることによる DoS）。本 skill は interceptor・SRI（`integrity`）・EventSource・WebSocket を使っておらず、`jsdom` はサブリソース取得とスクリプト実行を有効にせずに使っているため、`jsdom` 経由の `undici` もこれらの経路を通らない
+  - **挙動の変更**: 8.12.0〜8.14.0 のリリースノートに破壊的変更（BREAKING）の記載はない。本 skill の取得結果に影響しうる変更として、8.12.0 で `Content-Encoding: compress` / `x-compress` の展開をやめた（この形式で圧縮された応答は展開されずに渡る。現在のサイトで使われることはまれ）。8.14.0 の `engines` は Node.js 22.19.0 以上で、skill の `package.json` の `engines`（`>=22.19.0`）、CI（22.x / 24.x）、MDM が固定する Node.js v24.18.0 のいずれも満たす
+  - 更新前の lockfile では `npm audit` が `undici` を報告していたが、0 件になった。skill 自身のテスト（node `--test` 63 件）がローカル（Node.js 26.12.1）で全件通ることと、`npm ci` 整合を確認済み（Node.js 22.x / 24.x は CI で確認）。`undici` は `update-deps.mjs` の自動更新対象だが、それを起動する `web-content-update` フックは Full プロファイルのみ既定有効（Standard 以下は opt-in、MDM 管理下は常に無効）なので、キット同梱の lockfile は advisory 対応として手動で更新した
+  - **既存インストールへの取り込み範囲**: fresh install と、`web-content-update` フックが依存を一度も更新していない（deploy 時の lockfile が snapshot と一致する）インストールは、`setup.sh --update` / 自動アップデートで新しい lockfile に置き換わり、Node.js と npm がある環境では続けて実行される `npm ci` で `node_modules` も入れ直される。フックが一度でも依存を更新したインストールでは lockfile の `.packages` が runtime 所有として保持される（`lib/update.sh` の package pair merge）ため、キットの更新では変わらない。その場合は `cd ~/.claude/skills/web-content-extraction && npm update undici` で手動更新できる（直接依存と `jsdom` 経由の両方が更新される。いずれも既存の範囲内なので `package.json` は変わらず、以後のアップデートでも保持される）。結果は `npm ls undici` と `npm audit` で確認できる。MDM 管理下は runtime bundle の再配布で更新されるため、利用者側での手動更新は不要
+  - **MDM runtime bundle の期待 SHA256 ピンを更新**: `package-lock.json` の更新に伴い、`lib/deploy.sh`・`mdm/detect-mdm.sh`・`mdm/install-mdm.sh`・`docs/mdm/README.md`・関連テストの期待 lock ハッシュを v0.78.4 の値 `09fe234e…` から `1a6edc4a…` へ更新（`package.json` は不変のため package ハッシュ `711c13b0…` は変わらない）。**MDM 配布環境は新しいバンドルパス（`711c13b0…-1a6edc4a…`）で root-owned runtime bundle を再ビルド・再配布する必要がある**（旧バンドルは検証で拒否される。v0.75.2 / v0.78.1 / v0.78.4 と同じ経路）
+
 ## [0.79.3] - 2026-12-04
 
 ### Fixed
