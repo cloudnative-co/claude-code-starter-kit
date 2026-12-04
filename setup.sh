@@ -993,13 +993,13 @@ sys.stdout.write(target)
   _mdm_claude_codesign --verify --strict -R "$_requirement" \
     "$_snapshot" >/dev/null 2>&1 \
     && _details="$(_mdm_claude_codesign -dv --verbose=4 "$_snapshot" 2>&1)" \
-    && printf '%s\n' "$_details" \
-      | /usr/bin/grep -qx 'Identifier=com.anthropic.claude-code' \
-    && printf '%s\n' "$_details" \
-      | /usr/bin/grep -qx 'TeamIdentifier=Q6L2SF6YDW' \
-    && printf '%s\n' "$_details" \
-      | /usr/bin/grep -qx \
+    && /usr/bin/grep -qx 'Identifier=com.anthropic.claude-code' \
+      < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx 'TeamIdentifier=Q6L2SF6YDW' \
+      < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
         'Authority=Developer ID Application: Anthropic PBC (Q6L2SF6YDW)' \
+      < <(printf '%s\n' "$_details") \
     && _mdm_native_cli_matches_snapshot "$_target" "$_snapshot" \
     && _mdm_native_cli_acl_safe "$_target" \
     && _rc=0

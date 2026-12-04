@@ -1627,10 +1627,11 @@ _mdm_claude_cli_signature_trusted() { # <fd-bound-snapshot>
   _mdm_claude_codesign --verify --strict -R "$_requirement" \
     "$_snapshot" >/dev/null 2>&1 \
     && _details="$(_mdm_claude_codesign -dv --verbose=4 "$_snapshot" 2>&1)" \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx 'Identifier=com.anthropic.claude-code' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx 'TeamIdentifier=Q6L2SF6YDW' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Developer ID Application: Anthropic PBC (Q6L2SF6YDW)'
+    && /usr/bin/grep -qx 'Identifier=com.anthropic.claude-code' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx 'TeamIdentifier=Q6L2SF6YDW' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Developer ID Application: Anthropic PBC (Q6L2SF6YDW)' \
+      < <(printf '%s\n' "$_details")
 }
 
 _mdm_ghostty_codesign_requirement() {
@@ -1660,15 +1661,17 @@ _mdm_node_signature_trusted() { # <node-binary>
   _mdm_node_codesign --verify --strict -R "$_requirement" -- "$_node" \
     >/dev/null 2>&1 \
     && _details="$(_mdm_node_codesign -dv --verbose=4 -- "$_node" 2>&1)" \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx 'Identifier=node' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'TeamIdentifier=HX7739G8FX' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
+    && /usr/bin/grep -qx 'Identifier=node' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'TeamIdentifier=HX7739G8FX' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
       'Authority=Developer ID Application: Node.js Foundation (HX7739G8FX)' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
+      < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
       'Authority=Developer ID Certification Authority' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Apple Root CA'
+      < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Apple Root CA' < <(printf '%s\n' "$_details")
 }
 
 _mdm_ghostty_signature_trusted() { # <application-bundle>
@@ -1689,16 +1692,18 @@ _mdm_ghostty_signature_trusted() { # <application-bundle>
     -- "$_app" >/dev/null 2>&1 \
     && _details="$(_mdm_ghostty_codesign \
       -dv --verbose=4 -- "$_app" 2>&1)" \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Identifier=com.mitchellh.ghostty' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'TeamIdentifier=24VZTF6M5V' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
+    && /usr/bin/grep -qx \
+      'Identifier=com.mitchellh.ghostty' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'TeamIdentifier=24VZTF6M5V' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
       'Authority=Developer ID Application: Mitchell Hashimoto (24VZTF6M5V)' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
+      < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
       'Authority=Developer ID Certification Authority' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Apple Root CA'
+      < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Apple Root CA' < <(printf '%s\n' "$_details")
 }
 
 _mdm_ttf_magic_is_valid() { # <font-file>
