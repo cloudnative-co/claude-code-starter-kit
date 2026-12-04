@@ -119,9 +119,10 @@ _smoke_test_openai_key() {
   # lack Responses access): 401/403 mean it may not; anything else counts as
   # access. The body deliberately names no model, so the probe does not depend
   # on any model's lifetime or on which models the project may use, and asks
-  # for no generation. This relies on OpenAI checking the key and its scopes
-  # before validating the body, so an authorized key gets 400 for "{}" and a
-  # key without Responses access still gets 401/403.
+  # for no generation. OpenAI checks the key's scopes before validating the
+  # body (verified 2026-12-04): a restricted key without api.responses.write
+  # gets 401 "Missing scopes: api.responses.write" for "{}", while full-access
+  # and read-only keys, both of which can create responses, get 400.
   local _models_code _responses_code
   _models_code="$(printf 'header = "Authorization: Bearer %s"\n' "$_key" | \
     curl -s --max-time 10 -o /dev/null -w '%{http_code}' \
