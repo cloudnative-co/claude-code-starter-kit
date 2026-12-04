@@ -2162,6 +2162,12 @@ _PROV_LIST_TRAILER=$'\nSession-only plugins (--plugin-dir / --plugin-url):\n\n  
     ! _plugin_provenance_list_exact_entries \
       $'Installed plugins:\n\n❯ owned@market\n  Scope: user\n  Error: first line\nBuilt-in plugins:\n\n❯ hidden@market\n  Scope: user' \
       >/dev/null || exit 1
+    # an Error continuation that looks like an entry or a field is not prose
+    for _cont in '❯ hidden@m' 'hidden@m' 'Scope: user'; do
+      ! _plugin_provenance_list_exact_entries \
+        $'Installed plugins:\n\n  ❯ owned@market\n    Scope: user\n    Error: refused\n           '"$_cont" \
+        >/dev/null || exit 1
+    done
     # an 11-space continuation line that does not follow an Error line
     ! _plugin_provenance_list_exact_entries \
       $'Installed plugins:\n\n  ❯ owned@market\n    Version: 1.0.0\n           stray continuation\n    Scope: user' \

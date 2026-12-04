@@ -71,7 +71,14 @@ _plugin_provenance_list_exact_entries() { # <claude-plugin-list-output>
       seen_line = 1
       # A refused-marketplace error on an installed entry spans several
       # lines: "    Error: <first>" then lines indented by exactly 11 spaces.
-      if (error_cont && raw ~ /^           [^ ]/) next
+      # Such a line is prose: one that looks like an entry or a field is not
+      # skipped, so a continuation can never hide an installed entry.
+      if (error_cont && raw ~ /^           [^ ]/) {
+        n = split(line, parts, /[[:space:]]+/)
+        if (is_marker(parts[1]) || parts[1] ~ /@/ \
+          || line ~ /^(Scope|Version|Status|Error|Note|Read from):/) exit 2
+        next
+      }
       error_cont = 0
       if (at_boundary && other_section_header(line)) {
         if (line in other_seen) exit 2
