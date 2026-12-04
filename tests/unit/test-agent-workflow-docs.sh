@@ -196,10 +196,12 @@ _awd_planner="$PROJECT_DIR/agents/planner.md"
   fi
 }
 
-# --- planner output order (candidate 2, planner-only branch) -----------------
-# commands/plan.md is deliberately unchanged: whether ~/.claude/commands/plan.md
-# wins over Claude Code's built-in /plan could not be confirmed (see the
-# decision record, section 4).
+# --- planner output order (candidate 2) ---------------------------------------
+# planner.md is the source of truth. commands/plan.md defers to it and carries a
+# fallback in the same order for installs without agents (INSTALL_AGENTS and
+# INSTALL_COMMANDS are independent). A real `claude -p` run showed the user-level
+# ~/.claude/commands/plan.md wins over the built-in /plan, and that plan.md's own
+# section list used to override planner.md's order (decision record, section 4).
 
 _awd_expected_order='Done criteria|Non-goals and guardrails|Verification|Files or modules likely affected|Steps|Risks'
 
@@ -219,6 +221,32 @@ _awd_planner_order() {
     pass "$test_name"
   else
     echo "  planner order: $(_awd_planner_order)" >&2
+    fail "$test_name"
+  fi
+}
+
+_awd_plan="$PROJECT_DIR/commands/plan.md"
+
+# _awd_plan_fallback_order : section labels of plan.md's no-planner fallback line.
+_awd_plan_fallback_order() {
+  grep -F -- '- If the `planner` agent is not available, write the plan yourself in this order: ' "$_awd_plan" \
+    | sed -e 's/.*in this order: //' -e 's/ ([^)]*)//g' -e 's/\.$//' \
+    | awk -v RS=', ' '{sub(/\n$/, ""); print}' | paste -sd '|' - \
+    | sed 's/|assumptions|and open questions$//'
+}
+
+{
+  test_name="agent-workflow-docs: /plan defers to the planner order and falls back to the same order"
+  if _awd_has_lines "$_awd_plan" \
+      'Use the `planner` agent to create a plan proportional to the task. Do not write code while planning unless the user explicitly asks to proceed.' \
+      "- Follow the \`planner\` agent's Output sections and their order; do not ask it for a different structure." \
+      '- If the `planner` agent is not available, write the plan yourself in this order: Done criteria (with the command that checks each, or `[human-check]`), Non-goals and guardrails, Verification, Files or modules likely affected, Steps (only where order matters), Risks, assumptions, and open questions.' \
+      '4. Add implementation steps only where order or dependencies matter.' \
+    && [[ "$(_awd_plan_fallback_order)" == "$_awd_expected_order" ]] \
+    && ! grep -qiE 'step-by-step|Proposed steps' "$_awd_plan"; then
+    pass "$test_name"
+  else
+    echo "  plan.md fallback order: $(_awd_plan_fallback_order)" >&2
     fail "$test_name"
   fi
 }

@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.81.0] - 2026-12-05
+
+### Changed
+- **`/plan` の出力を、完了条件が先・手順は後の順にした**: 0.80.0 では `agents/planner.md` の出力順だけを変え、`commands/plan.md` は変えていなかった。v0.80.0 を実機に適用して Claude Code 2.1.336 の `claude -p` で `/plan` を実行したところ、組み込みの `/plan`（plan mode）ではなくユーザーレベルの `~/.claude/commands/plan.md` が使われた。そのうえで、plan.md の Output 一覧（Requirements summary → Proposed steps → …）に沿った構成が planner への指示に書き込まれ、planner の出力は手順が先になっていた。つまり 0.80.0 の変更は `/plan` 経由では効いていなかった
+  - `commands/plan.md` の Output を「planner の Output の節と順序に従い、別の構成を指示しない」に置き換えた。planner agent がない構成（`INSTALL_AGENTS` と `INSTALL_COMMANDS` は独立した設定）向けに、Done criteria（確認コマンド、または `[human-check]`）→ Non-goals and guardrails → Verification → Files or modules likely affected → Steps（順序が重要な場合だけ）→ Risks, assumptions, and open questions の順で自分で書く、というフォールバックを 1 行置いた。Steps の手順も「完了条件と確認方法を先に決め、実装手順は順序が重要な場合だけ」に揃えた。formal な pass/fail の eval が要る場合は `/eval define` を案内する。description から "step-by-step" を外した
+  - README（日本語版・英語版）の `/plan` の説明と、判断記録 `docs/decisions/2026-12-ambition-bottleneck.md` の §4 を更新した
+  - **テスト**: `tests/unit/test-agent-workflow-docs.sh` に、plan.md が planner の順序に従う指示とフォールバック行を持つこと、フォールバック行の順序が planner.md の Output と一致すること、"step-by-step" / "Proposed steps" が残っていないことの検査を追加した
+  - **未確認**: 対話モードで `~/.claude/commands/plan.md` が組み込みの `/plan` より優先されるかは確認していない（組み込みが優先される場合は、この変更が届かないだけ）
+  - **既存インストールへの影響**: `commands/plan.md` を改変していない環境では、次回の update で置き換わる。改変している環境では、非対話の update（自動アップデート、`/update-kit`）ではこのファイルは更新されない。対話の update で Append を選ぶと旧版と新版の指示が 1 つのファイルに混在するので、Diff で確認してから選ぶこと
+
 ## [0.80.1] - 2026-12-04
 
 ### Fixed

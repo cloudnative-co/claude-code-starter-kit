@@ -292,7 +292,7 @@ This hook writes `CLAUDE_CODE_THRIFTY_SONIC=0` into the `env` block of `settings
 After restarting your terminal, start `claude` in your project directory. The installed slash commands and agents are immediately available:
 
 ```bash
-/plan            # Structured planning
+/plan            # Plan from done criteria and checks first
 /tdd             # Test-driven development flow
 /build-fix       # Fix build errors
 /e2e             # End-to-end testing
