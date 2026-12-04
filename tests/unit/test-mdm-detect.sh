@@ -5023,11 +5023,26 @@ if [[ -x "$PROJECT_DIR/mdm/detect-mdm.sh" \
 else
   fail "mdm-detect: direct launcher interpreter contract is unsafe"
 fi
-if _mdm_launcher_path_trusted /usr/bin/true \
-  && [[ "$_MDM_LAUNCHER_PHYSICAL" == /usr/bin/true ]]; then
+# The probe must be a regular, non-symlink file whose directory is already
+# physical. On Ubuntu 26.04 /usr/bin/true comes from uutils
+# (coreutils-from-uutils) and is rejected there (likely a symlink to the
+# multicall binary), and /bin -> usr/bin, so take the first that qualifies.
+_mdm_detect_trusted_probe=""
+for _mdm_detect_probe_candidate in /usr/bin/true /bin/bash /usr/bin/bash; do
+  if [[ -f "$_mdm_detect_probe_candidate" \
+    && ! -L "$_mdm_detect_probe_candidate" \
+    && "$(cd -P "${_mdm_detect_probe_candidate%/*}" 2>/dev/null && pwd)" \
+      == "${_mdm_detect_probe_candidate%/*}" ]]; then
+    _mdm_detect_trusted_probe="$_mdm_detect_probe_candidate"
+    break
+  fi
+done
+if [[ -n "$_mdm_detect_trusted_probe" ]] \
+  && _mdm_launcher_path_trusted "$_mdm_detect_trusted_probe" \
+  && [[ "$_MDM_LAUNCHER_PHYSICAL" == "$_mdm_detect_trusted_probe" ]]; then
   pass "mdm-detect: launcher accepts a canonical root-owned physical chain"
 else
-  fail "mdm-detect: launcher rejected a trusted system path"
+  fail "mdm-detect: launcher rejected a trusted system path (${_mdm_detect_trusted_probe:-no probe})"
 fi
 _mdm_detect_sticky_base="$_mdm_detect_tmp/launcher-sticky"
 mkdir "$_mdm_detect_sticky_base"

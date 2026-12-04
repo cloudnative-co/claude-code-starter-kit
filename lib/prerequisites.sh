@@ -842,6 +842,8 @@ _prereq_tree_acl_safe() {
   # `ls -le` emits every extended ACL entry on a separate numbered line.
   # Consume the complete recursive listing when there is no match so an ls
   # traversal error cannot be mistaken for an ACL-free tree.
+  # The SIGPIPE race only affects the match case, which fails the check anyway.
+  # shellcheck disable=SC2337
   if LC_ALL=C /bin/ls -leR "$root" 2>/dev/null \
       | /usr/bin/grep -Eq '^[[:space:]]*[0-9]+:[[:space:]]'; then
     status=("${PIPESTATUS[@]}")
@@ -1228,14 +1230,17 @@ _mdm_private_node_signature_trusted() {
     >/dev/null 2>&1 || return 1
   details="$(_mdm_prereq_codesign -dv --verbose=4 -- "$node" 2>&1)" \
     || return 1
-  printf '%s\n' "$details" | /usr/bin/grep -qx 'Identifier=node' \
-    && printf '%s\n' "$details" | /usr/bin/grep -qx \
-      'TeamIdentifier=HX7739G8FX' \
-    && printf '%s\n' "$details" | /usr/bin/grep -qx \
+  /usr/bin/grep -qx 'Identifier=node' < <(printf '%s\n' "$details") \
+    && /usr/bin/grep -qx \
+      'TeamIdentifier=HX7739G8FX' < <(printf '%s\n' "$details") \
+    && /usr/bin/grep -qx \
       'Authority=Developer ID Application: Node.js Foundation (HX7739G8FX)' \
-    && printf '%s\n' "$details" | /usr/bin/grep -qx \
+      < <(printf '%s\n' "$details") \
+    && /usr/bin/grep -qx \
       'Authority=Developer ID Certification Authority' \
-    && printf '%s\n' "$details" | /usr/bin/grep -qx 'Authority=Apple Root CA'
+      < <(printf '%s\n' "$details") \
+    && /usr/bin/grep -qx 'Authority=Apple Root CA' \
+      < <(printf '%s\n' "$details")
 }
 
 _mdm_prepare_user_local_base() {
@@ -2270,22 +2275,38 @@ check_bash4() {
 
   local new_bash
   if new_bash="$(_detect_bash4)"; then
-    info "Found Bash 4+ at: $new_bash"
-    info "Re-executing setup.sh under Bash 4+..."
-    exec "$new_bash" "$_SETUP_SCRIPT_PATH" "${_SETUP_ORIG_ARGS[@]+"${_SETUP_ORIG_ARGS[@]}"}"
-    # exec replaces the process; if we get here, exec failed
-    error "Failed to re-exec under $new_bash"
+    _reexec_setup_under_bash "$new_bash"
     return 1
   fi
 
   if _install_bash4 && new_bash="$(_detect_bash4)"; then
-    info "Found Bash 4+ at: $new_bash"
-    info "Re-executing setup.sh under Bash 4+..."
-    exec "$new_bash" "$_SETUP_SCRIPT_PATH" "${_SETUP_ORIG_ARGS[@]+"${_SETUP_ORIG_ARGS[@]}"}"
-    error "Failed to re-exec under $new_bash"
+    _reexec_setup_under_bash "$new_bash"
     return 1
   fi
 
+  return 1
+}
+
+# Replaces this process with setup.sh run by <bash>. Returns 1 only when the
+# exec fails. A non-interactive shell exits on a failed exec, which would skip
+# the error below: it survives only with execfail set and errexit off (under
+# set -e a failed exec exits even with execfail, even in a || list), so both
+# are switched for the exec alone. A successful exec inherits neither.
+_reexec_setup_under_bash() {
+  local new_bash="$1" had_errexit=false
+  info "Found Bash 4+ at: $new_bash"
+  info "Re-executing setup.sh under Bash 4+..."
+  [[ "$-" == *e* ]] && had_errexit=true
+  set +e
+  shopt -s execfail
+  # The lines after exec run only when it fails (see above).
+  # shellcheck disable=SC2093
+  exec "$new_bash" "$_SETUP_SCRIPT_PATH" "${_SETUP_ORIG_ARGS[@]+"${_SETUP_ORIG_ARGS[@]}"}"
+  shopt -u execfail
+  if [[ "$had_errexit" == true ]]; then
+    set -e
+  fi
+  error "Failed to re-exec under $new_bash"
   return 1
 }
 
@@ -2327,10 +2348,12 @@ _get_shell_rc_files() {
 }
 
 _bash_profile_sources_bashrc() {
-  local bash_profile="$1"
+  local bash_profile="$1" uncommented
   [[ -f "$bash_profile" ]] || return 1
-  grep -Ev '^[[:space:]]*#' "$bash_profile" 2>/dev/null \
-    | grep -Eq '(^|[[:space:];])(\.|source)[[:space:]]+["'\'']?((~|\$HOME|\$\{HOME\})/)?\.bashrc["'\'']?'
+  uncommented="$(grep -Ev '^[[:space:]]*#' "$bash_profile" 2>/dev/null)" \
+    || return 1
+  grep -Eq '(^|[[:space:];])(\.|source)[[:space:]]+["'\'']?((~|\$HOME|\$\{HOME\})/)?\.bashrc["'\'']?' \
+    < <(printf '%s\n' "$uncommented")
 }
 
 # ---------------------------------------------------------------------------

@@ -11,9 +11,9 @@ if [[ "$run_in_background" == "true" ]]; then
 fi
 
 # Foreground dev server outside tmux: non-blocking reminder only.
-if printf '%s' "$cmd" | grep -qE '(npm run dev|pnpm( run)? dev|yarn dev|bun run dev)' \
+if grep -qE '(npm run dev|pnpm( run)? dev|yarn dev|bun run dev)' < <(printf '%s' "$cmd") \
   && [[ -z "${TMUX:-}" ]] \
-  && ! printf '%s' "$cmd" | grep -qE 'tmux[[:space:]]+(new-session|new|send-keys)'; then
+  && ! grep -qE 'tmux[[:space:]]+(new-session|new|send-keys)' < <(printf '%s' "$cmd"); then
   echo '[Hook] Reminder: prefer run_in_background for dev servers (or tmux new-session for a persistent session)' >&2
 fi
 
