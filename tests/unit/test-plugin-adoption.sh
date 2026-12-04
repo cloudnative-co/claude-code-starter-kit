@@ -209,6 +209,74 @@ else
   fail "plugin-adoption: unreadable tty must not record answers (got '$_pa_out')"
 fi
 
+# A process without a controlling terminal (a Claude Code Bash tool running
+# /update-kit) sees /dev/tty as readable by permission, but opening it fails
+# with ENXIO ("Device not configured"). A UNIX socket reproduces the shape:
+# `-r` passes but open fails (ENXIO on Linux, EOPNOTSUPP on macOS). The run
+# must go notify-only without printing the question or the shell's open error
+# (which names the path).
+_pa_sock="$_pa_tmp/no-ctty.sock"
+if command -v python3 >/dev/null 2>&1 \
+  && python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' \
+    "$_pa_sock" 2>/dev/null \
+  && [[ -r "$_pa_sock" ]]; then
+  _pa_out="$(_pa_run '
+    _MERGE_INTERACTIVE="true"
+    PROFILE="full"
+    _TTY_INPUT="'"$_pa_sock"'"
+    SELECTED_PLUGINS="alpha"
+    mkdir -p "'"$_pa_tmp"'/home-no-ctty"
+    _detect_and_offer_new_plugins "'"$_pa_tmp"'/home-no-ctty" >/dev/null
+    printf "known=[%s] dismissed=[%s] pending=%s" \
+      "$KNOWN_PLUGINS" "$DISMISSED_PLUGINS" \
+      "$(jq -r "(.plugins // []) | length" \
+        "'"$_pa_tmp"'/home-no-ctty/.starter-kit-pending-features.json")"')"
+  if [[ "$_pa_out" == "known=[] dismissed=[] pending=2" ]]; then
+    pass "plugin-adoption: an unopenable terminal goes notify-only without prompting or open errors"
+  else
+    fail "plugin-adoption: unopenable tty must notify silently (got '$_pa_out')"
+  fi
+
+  # The prompt loop itself must not leak the shell's open error either, in case
+  # the terminal disappears between the up-front check and the read.
+  _pa_out="$(_pa_run '
+    _TTY_INPUT="'"$_pa_sock"'"
+    rc=0
+    _offer_new_plugins_interactive "beta" 2>"'"$_pa_tmp"'/offer-stderr" \
+      >/dev/null || rc=$?
+    printf "rc=%s" "$rc"')"
+  if [[ "$_pa_out" == "rc=2" ]] \
+    && ! grep -qF "$_pa_sock" "$_pa_tmp/offer-stderr"; then
+    pass "plugin-adoption: a failing terminal open inside the prompt loop is silent and returns 2"
+  else
+    fail "plugin-adoption: prompt-loop open failure leaked or misreported (got '$_pa_out': $(tr '\n' ' ' < "$_pa_tmp/offer-stderr"))"
+  fi
+
+  # bash in POSIX mode (set -o posix / POSIXLY_CORRECT) exits on a failed
+  # redirection of a special builtin; the probe opens the terminal in a
+  # subshell so the caller survives and still writes the notification.
+  # POSIX mode is enabled only inside the snippet's shell.
+  _pa_out="$(_pa_run '
+    set -o posix
+    _MERGE_INTERACTIVE="true"
+    PROFILE="full"
+    _TTY_INPUT="'"$_pa_sock"'"
+    SELECTED_PLUGINS="alpha"
+    mkdir -p "'"$_pa_tmp"'/home-posix"
+    _detect_and_offer_new_plugins "'"$_pa_tmp"'/home-posix" >/dev/null
+    printf "returned pending=%s" \
+      "$(jq -r "(.plugins // []) | length" \
+        "'"$_pa_tmp"'/home-posix/.starter-kit-pending-features.json")"')" \
+    || true
+  if [[ "$_pa_out" == "returned pending=2" ]]; then
+    pass "plugin-adoption: the terminal probe survives a POSIX-mode shell"
+  else
+    fail "plugin-adoption: POSIX-mode probe must return and notify (got '$_pa_out')"
+  fi
+else
+  skip "plugin-adoption: unopenable-terminal cases" "python3 or UNIX sockets unavailable"
+fi
+
 # A terminal that is readable but yields EOF is the harder case: it clears the
 # up-front guard, so the prompt loop starts and the read itself fails. That is
 # not an answer — recording it as a decline would bury the offer permanently,
