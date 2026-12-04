@@ -1421,7 +1421,7 @@ refresh_fresh_wce_snapshot_pair() {
 # Covers fresh, fresh-with-existing, and update paths (called once after deploy).
 # ---------------------------------------------------------------------------
 _WCE_MDM_PACKAGE_SHA256="711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1"
-_WCE_MDM_LOCK_SHA256="09fe234e762293042638d58be874b74e794569db8d1d03e52239f36db07c31e7"
+_WCE_MDM_LOCK_SHA256="1a6edc4a12015f507b366c8ed758a373540bc5142fd85e010cc82f1588b1ef97"
 
 _wce_mdm_trust_base() {
   printf '%s' "/Library/Application Support"
