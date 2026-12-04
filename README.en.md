@@ -53,7 +53,7 @@ Claude Code Starter Kit bootstraps a consistent, high-quality Claude Code enviro
 - **3 profiles**: Minimal, Standard (recommended), Full
 - **9 agents**: planner, architect, tdd-guide, code-reviewer, security-reviewer, build-error-resolver, e2e-runner, refactor-cleaner, doc-updater
 - **8 rules**: coding-style, git-workflow, performance, security, testing, agents, anti-patterns, permissions-guide
-- **21 slash commands**: /plan, /tdd, /build-fix, /e2e, /verify, /research, /web-article, /oss-analyze, /web-source-review, /handover, /update-kit, and more
+- **22 slash commands**: /plan, /tdd, /build-fix, /e2e, /verify, /research, /web-article, /oss-analyze, /web-source-review, /handover, /impossible, /update-kit, and more
 - **13 skill modules**: backend-patterns, frontend-patterns, security-review, tdd-workflow, prompt-patterns, cloudnative-writing-baseline (Japanese business writing), and more
 - **12 optional hooks/settings**: safety net (cc-safety-net), auto update, web content update, tmux reminder, doc blocker, Prettier or Biome formatting, PR creation log, pre-compact snapshot (opt-in), statusline, doc size guard, feature recommendation, native file tools (keeps Read/Edit/Write in use under auto mode so the edit hooks and path-scoped rules keep firing)
 - **15 plugins** from multiple marketplaces: security-guidance, commit-commands, pr-review-toolkit, feature-dev, code-review, claude-md-management, superpowers, code-simplifier, document-skills, example-skills, typescript-lsp, gopls-lsp, pyright-lsp, rust-analyzer-lsp, claude-security
@@ -305,6 +305,7 @@ After restarting your terminal, start `claude` in your project directory. The in
 /oss-analyze     # Analyze an OSS repo/doc URL for tech + adoption decisions
 /web-source-review # Evaluate a URL's credibility as an information source
 /handover        # Structured session handover document
+/impossible      # Record tasks the agent could not complete in IMPOSSIBLE.md and review them for a retry
 /audit-config    # Audit personal config for outdated model-babysitting instructions
 /update-kit      # Manually update starter kit to latest version
 ```
@@ -455,7 +456,7 @@ claude-code-starter-kit/
 │   └── ja/                 # Japanese templates & strings
 ├── agents/                 # Agent definitions (9 files)
 ├── rules/                  # Rule files (8 files)
-├── commands/               # Slash commands (21 files)
+├── commands/               # Slash commands (22 files)
 └── skills/                 # Skill modules (13 dirs)
 ```
 

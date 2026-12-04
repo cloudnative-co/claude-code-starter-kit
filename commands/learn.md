@@ -72,3 +72,4 @@ when_to_use: Use when <trigger condition for this pattern>
 - Keep skills focused - one pattern per skill
 - Routine learnings are captured automatically by auto-memory; use /learn
   only to promote a pattern into an activatable skill
+- Record failures (tasks the agent could not complete) with /impossible instead

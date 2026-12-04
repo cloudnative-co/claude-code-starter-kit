@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.80.0] - 2026-12-04
+
+Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考え方のうち、キットで扱える部分を取り込んだ。採否の判断と却下・保留の理由は `docs/decisions/2026-12-ambition-bottleneck.md` にある。新しい hook、`ENABLE_*` キー、settings.json の変更はない。
+
+### Added
+- **`/impossible` コマンド（スラッシュコマンド 21 → 22 個）**: エージェントが達成できなかったタスクを、プロジェクトルートの `IMPOSSIBLE.md` に記録する。各エントリは ID（`IMP-001` 形式）、Goal、Model（エージェントの自己申告）、Prompt summary、Context、Failed check、Cause（`underspecified-goal` / `missing-check` / `model-limit` / `unknown`）、Retry when、Status、Retry log を持つ。`/learn` が成功パターンを skill に昇格させるのに対し、こちらは失敗を記録する
+  - サブコマンド: `add`（既定、追記）、`review`（`open` と `retried-failed` を一覧し、入力やチェックを改善すれば再挑戦できるものと、記録時とモデルが違うものを再挑戦候補として挙げる）、`resolve <ID>`（ユーザーが申告した再挑戦の結果を記録して Status を更新する）。自動で再挑戦はしない
+  - 書き込みの前にユーザーに確認する。秘密情報・顧客データ・作業ディレクトリの絶対パスは書かない。`IMPOSSIBLE.md` をコミットするかはユーザーが決める
+  - frontmatter に `disable-model-invocation: true` を付け、ユーザーが起動したときだけ動くようにした（Claude Code の公式ドキュメントでは skill のキーとして記載されている。commands ファイルで効くかは未確認。効かない場合も無視されるだけ）
+  - hook は追加していない。キットの自動アップデートやモデル変更とは連携しない（判断の理由は判断記録の §3）
+  - 配布されるのは commands を導入する profile（Standard / Full）。Minimal には配布されない
+  - **既存インストールへの影響**: 次回の update で `~/.claude/commands/impossible.md` が追加される。同じ名前のファイルを自分で置いている場合は、キットの新規ファイルとして上書きされる
+  - `commands/learn.md` に、失敗の記録には `/impossible` を使うよう 1 行追加した
+
+### Changed
+- **`/verify` と `verification-loop` skill の報告に根拠と未確認事項を書かせる**: 従来は `commands/verify.md` が skill を「報告形式の正」としながら、skill のテンプレートに Commands run / Skipped / Residual risk の欄がなく、2 つのファイルの報告項目が食い違っていた。報告形式を skill 側に一本化し、次のように変えた
+  - 各チェックの結果に根拠（自動チェックは「コマンド → 主要な出力行」、レビューは「読んだファイルと行範囲・所見」）を付ける。`Commands run` / `Not verified (reason)` / `Residual risk` の欄を追加した。差分を一覧しただけではレビューの PASS にしない
+  - 状態に `NOT RUN`（理由必須）、`N/A`（理由必須）、`SKIPPED (mode)` を追加し、全体判定を `PASS` / `FAIL` / `INCOMPLETE` の 3 値にした。モードごとに対象のチェックを定めた（quick は Build と型検査、pre-commit は Build / Types / Lint / Tests / Security、full と pre-pr は 6 項目すべて）
+  - `READY for PR` は `pre-pr` だけで判定する。全体判定が PASS、ベースブランチとの差分を確認済み、作業ツリーがクリーン、検証したコミットの SHA を記載、のすべてを満たす場合に限る。従来はモードに関係なく `READY/NOT READY for PR` を出していた
+  - Security と Diff の確認対象を揃えた。従来の `git diff --stat` は staged の変更を、`git diff HEAD~1 --name-only` は未追跡ファイルを見落とし、直前のコミットの変更も混ざっていた。追跡済みの変更は `git diff HEAD`、未追跡ファイルは `git ls-files --others --exclude-standard` で確認し、pre-commit では `git diff --cached`、pre-pr では `git diff <base>...HEAD` も確認する
+  - UI 変更のスクリーンショットは必須にしない。テストランナーやブラウザツールが出力した場合だけリポジトリ相対パスを書き、出力がなければ Not verified に書く
+  - `commands/verify.md` は skill を参照し、skill が旧版のままでも実行したコマンド・未確認項目・残るリスクを報告する指示と、skill がない構成（`INSTALL_SKILLS=false`）では全体判定を INCOMPLETE にする指示を残した
+  - **既存インストールへの影響**: `commands/verify.md` と `skills/verification-loop/SKILL.md` を改変していない環境では、次回の update で置き換わる。どちらかを改変している環境では、非対話の update（自動アップデート、`/update-kit`）ではそのファイルが更新されない。片方だけが新しくなると全体判定の語彙が旧版のものになりうるので、改変している場合はもう片方との整合を Diff で確認すること
+  - **テスト**: `tests/unit/test-agent-workflow-docs.sh` を追加した（この版の 4 項目をまとめて検査する。判定規則・PR の条件・報告形式などの規則行は全文一致で固定し、削除や弱化を検出する）。規則が書かれていることだけを検査しており、モデルが規則どおりに報告するかは検査していない
+- **`planner` agent の出力を「完了条件が先、手順は後」の順にした**: 従来の出力は手順が 2 番目、検証が 4 番目で、完了条件の項目はなかった
+  - 出力を Done criteria（各項目に確認コマンドを示す。コマンドで確認できない項目は `[human-check]`）→ Non-goals and guardrails → Verification → Files or modules likely affected → Steps（順序や依存がある場合だけ。小さなタスクでは省略）→ Risks, assumptions, and open questions の順にした。確認コマンドは示すだけで、planner が実行できる前提にはしない
+  - `commands/plan.md` は変えていない。Claude Code には組み込みの `/plan`（plan mode に入る）があり、ユーザーレベルの `~/.claude/commands/plan.md` が組み込みより優先されるかを確認できなかったため（プリントモードでプロジェクトの `.claude/commands/plan.md` が優先されることは確認した）。planner は `/plan` 以外からも委譲されるので、planner の変更はどちらの場合も効く。そのため `/plan` の出力項目の一覧（`commands/plan.md`）と planner の出力順は一致していない
+  - **既存インストールへの影響**: `agents/planner.md` は全 profile に配布される。改変している環境では、非対話の update では更新されない。対話の update で Append を選ぶと旧版と新版の指示が 1 つのファイルに混在するので、Diff で確認してから選ぶこと
+- **`prompt-patterns` skill に「Goal-and-Check Brief」を追加**: エージェントに手順ではなく、目標（Goal）、ガードレール（Guardrails）、完了条件（Done）、確認コマンド（Check）、相談すべき条件（Escalate when）を渡すプロンプトの型。手順の順序そのものにリスクがある作業（移行、データ変更）は従来の Phase-wise Gated Plan を使う、と使い分けを書いた。skill の本文への追記なので、常時読み込まれる description / when_to_use は変わらない。`prompt-patterns/SKILL.md` を改変している環境では、非対話の update ではこの追記は反映されない
+
 ## [0.79.5] - 2026-12-04
 
 ### Fixed
