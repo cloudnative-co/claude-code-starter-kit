@@ -365,7 +365,7 @@ _detect_and_offer_new_plugins() {
   # deliberately left alone in all of these — advancing it would silently
   # consume the offer and the next interactive update would find nothing to ask.
   if [[ "${_MERGE_INTERACTIVE:-true}" != "true" ]] \
-    || [[ ! -r "${_TTY_INPUT:-/dev/tty}" ]]; then
+    || ! _plugin_adoption_tty_usable; then
     _notify_pending_plugins "$claude_dir" "$newcomers"
     return 0
   fi
@@ -388,6 +388,21 @@ _detect_and_offer_new_plugins() {
   KNOWN_PLUGINS="$(_plugin_csv_union "${KNOWN_PLUGINS:-}" "$defaults")"
   _write_pending_plugins "$claude_dir" "" || true
   return 0
+}
+
+# ---------------------------------------------------------------------------
+# True when the prompt terminal can actually be opened. `-r /dev/tty` only
+# checks the device node's permission bits: a process without a controlling
+# terminal (for example a Claude Code Bash tool running /update-kit) passes
+# it, and the open then fails with "Device not configured" after the question
+# has already been printed. Opening it here (without reading) routes such a
+# run to the notify-only path instead. The open happens in a subshell: a
+# failed redirection on a special builtin is fatal to a POSIX-mode shell.
+# ---------------------------------------------------------------------------
+_plugin_adoption_tty_usable() {
+  local tty="${_TTY_INPUT:-/dev/tty}"
+  [[ -r "$tty" ]] || return 1
+  ( : < "$tty" ) 2>/dev/null
 }
 
 # ---------------------------------------------------------------------------
@@ -427,7 +442,9 @@ _offer_new_plugins_interactive() {
     # shellcheck disable=SC2059 # STR_* carries the %s placeholder
     printf "${STR_NEW_PLUGINS_ASK:-Add %s? [y/N]} " "$entry" >&2
     reply=""
-    if ! read -r reply < "${_TTY_INPUT:-/dev/tty}" 2>/dev/null; then
+    # 2>/dev/null comes first so a failing open of the terminal is silenced
+    # too; redirections apply left to right.
+    if ! read -r reply 2>/dev/null < "${_TTY_INPUT:-/dev/tty}"; then
       printf "\n" >&2
       return 2
     fi
