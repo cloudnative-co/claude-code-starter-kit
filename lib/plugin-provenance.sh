@@ -26,6 +26,20 @@ _plugin_provenance_qualify() { # <plugin-or-qualified-plugin>
   printf '%s@%s\n' "$name" "$marketplace"
 }
 
+# Prints "<name@marketplace><TAB><scope>" for every entry of the
+# "Installed plugins:" section and fails (exit 2) on anything it cannot place.
+#
+# Claude Code 2.1.336 renders `claude plugin list` as: optional top-level
+# "Note: ..." lines (or the "No plugins installed..." notice), then
+# "Installed plugins:" only when something is installed, then non-install
+# sections: "Session-only plugins (--plugin-dir / --plugin-url):",
+# "Synced from claude.ai[ — ...]:", "Skills-directory plugins
+# (.claude/skills/*):" and "Built-in plugins:". With nothing installed the
+# output can consist of the non-install sections alone, which means zero
+# installs. Nothing inside a non-install section is ever emitted, so the
+# installed list must come before them and a section header is recognized
+# only after a blank line (or first): a continuation line inside an installed
+# entry cannot end the installed list early and hide later installs.
 _plugin_provenance_list_exact_entries() { # <claude-plugin-list-output>
   printf '%s\n' "$1" | awk '
     function emit() {
@@ -36,26 +50,64 @@ _plugin_provenance_list_exact_entries() { # <claude-plugin-list-output>
       scope = ""
       scope_seen = 0
     }
+    function other_section_header(text) {
+      return text == "Built-in plugins:" \
+        || text == "Session-only plugins (--plugin-dir / --plugin-url):" \
+        || text == "Skills-directory plugins (.claude/skills/*):" \
+        || text ~ /^Synced from claude\.ai( — [^:]*)?:$/
+    }
+    function is_marker(token) {
+      return token == "❯" || token == "•" || token == ">" \
+        || token == "-" || token == "*" || token == "+"
+    }
     {
       line = $0
       sub(/\r$/, "", line)
+      raw = line
       sub(/^[[:space:]]+/, "", line)
-      if (line == "") next
+      if (line == "") { prev_blank = 1; error_cont = 0; next }
+      at_boundary = prev_blank || !seen_line
+      prev_blank = 0
+      seen_line = 1
+      # A refused-marketplace error on an installed entry spans several
+      # lines: "    Error: <first>" then lines indented by exactly 11 spaces.
+      if (error_cont && raw ~ /^           [^ ]/) next
+      error_cont = 0
+      if (at_boundary && other_section_header(line)) {
+        if (line in other_seen) exit 2
+        if (candidate != "" && !scope_seen) exit 2
+        emit()
+        other_seen[line] = 1
+        other_count++
+        next
+      }
+      if (other_count) {
+        # Inside a non-install section: entries, their fields, standalone
+        # warning and error rows are all display-only (all indented). A
+        # second installed list or empty notice is structurally impossible
+        # here, and an unindented "...:" line after a blank line is a header
+        # this parser does not know, which could carry installs.
+        if (line == "Installed plugins:" \
+          || line == "No plugins installed. Use `claude plugin install` to install a plugin.") exit 2
+        if (at_boundary && raw !~ /^[[:space:]]/ && line ~ /:$/) exit 2
+        next
+      }
       if (line == "No plugins installed. Use `claude plugin install` to install a plugin.") {
         if (header_count || entry_count || candidate != "" || no_plugins) exit 2
         no_plugins = 1
         next
       }
-      if (no_plugins) exit 2
       if (line == "Installed plugins:") {
-        if (header_count || entry_count || candidate != "") exit 2
+        if (header_count || entry_count || candidate != "" || no_plugins) exit 2
         header_count = 1
         next
       }
+      if (!header_count && line ~ /^Note: /) next
+      if (no_plugins) exit 2
       n = split(line, parts, /[[:space:]]+/)
       value = parts[1]
       marker = ""
-      if (value == "❯" || value == "-" || value == "*" || value == "+") {
+      if (is_marker(value)) {
         if (n != 2) exit 2
         marker = value
         value = parts[2]
@@ -82,8 +134,9 @@ _plugin_provenance_list_exact_entries() { # <claude-plugin-list-output>
         scope_seen = 1
       } else if (candidate == "" && line ~ /^Scope:/) {
         exit 2
-      } else if (line ~ /^(Version|Status|Error|Note):/) {
+      } else if (line ~ /^(Version|Status|Error|Note|Read from):/) {
         if (candidate == "") exit 2
+        if (line ~ /^Error:/) error_cont = 1
       } else {
         exit 2
       }
@@ -91,7 +144,11 @@ _plugin_provenance_list_exact_entries() { # <claude-plugin-list-output>
     END {
       if (candidate != "" && !scope_seen) exit 2
       emit()
-      if (!no_plugins && (header_count != 1 || entry_count == 0)) exit 2
+      if (header_count) {
+        if (entry_count == 0) exit 2
+      } else if (!no_plugins && !other_count) {
+        exit 2
+      }
     }
   '
 }

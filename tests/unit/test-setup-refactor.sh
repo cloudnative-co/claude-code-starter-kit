@@ -1268,9 +1268,11 @@ _fake_print_initial_list() {
       || printf "%s\n" "$FAKE_CLAUDE_PLUGIN_LIST"
     [[ ! -s "${FAKE_CLAUDE_MARKETPLACE_STATE_FILE}" ]] \
       || cat "$FAKE_CLAUDE_MARKETPLACE_STATE_FILE"
-  else
+  elif [[ -z "${FAKE_CLAUDE_LIST_TRAILER:-}" ]]; then
     printf "No plugins installed. Use \`claude plugin install\` to install a plugin.\n"
   fi
+  # With non-install sections the 2.1.336 CLI prints no empty notice: the
+  # EXIT trap below prints those sections alone.
 }
 _fake_print_post_base() {
   printf "Installed plugins:\n\n"
@@ -1280,6 +1282,8 @@ _fake_print_post_base() {
     || cat "$FAKE_CLAUDE_MARKETPLACE_STATE_FILE"
 }
 if [[ "${1:-}" == plugin && "${2:-}" == list ]]; then
+  # Newer CLIs append non-install sections after the installed list.
+  trap "[[ -z \"\${FAKE_CLAUDE_LIST_TRAILER:-}\" ]] || printf \"%s\n\" \"\$FAKE_CLAUDE_LIST_TRAILER\"" EXIT
   if [[ -e "${FAKE_CLAUDE_INSTALL_SEEN:?}" ]]; then
     case "${FAKE_CLAUDE_POST_LIST_MODE:-auto}" in
       auto)
@@ -1361,13 +1365,14 @@ exit 0
 ' > "$_PROV_DIR/bin/claude"
 chmod +x "$_PROV_DIR/bin/claude"
 
-_prov_run_case() { # <name> <selected> <list> <list-rc> <market-rc> <install-rc> <cli> [dry-run] [update] [post-mode] [record-rc] [prior-manifest-plugins] [list-fail-once] [marketplace-plugin]
+_prov_run_case() { # <name> <selected> <list> <list-rc> <market-rc> <install-rc> <cli> [dry-run] [update] [post-mode] [record-rc] [prior-manifest-plugins] [list-fail-once] [marketplace-plugin] [list-trailer]
   local name="$1" selected="$2" plugin_list="$3" list_rc="$4"
   local market_rc="$5" install_rc="$6" with_cli="$7" dry_run="${8:-false}"
   local update_mode="${9:-false}"
   local post_mode="${10:-auto}" record_rc="${11:-0}"
   local prior_manifest_plugins="${12:-}"
   local list_fail_once="${13:-false}" marketplace_plugin="${14:-}"
+  local list_trailer="${15:-}"
   local case_dir="$_PROV_DIR/state/$name" case_home case_path
   case_home="$case_dir/home"
   mkdir -p "$case_home/.claude" "$case_dir/tmp" "$case_dir/npm" \
@@ -1401,6 +1406,7 @@ _prov_run_case() { # <name> <selected> <list> <list-rc> <market-rc> <install-rc>
     FAKE_PROVENANCE_RECORD_RC="$record_rc" \
     FAKE_CLAUDE_LIST_FAIL_ONCE="$list_fail_once" \
     FAKE_CLAUDE_MARKETPLACE_PLUGIN="$marketplace_plugin" \
+    FAKE_CLAUDE_LIST_TRAILER="$list_trailer" \
     bash -c '
       set -euo pipefail
       source "$1/setup.sh"
@@ -2056,6 +2062,170 @@ _prov_run_case() { # <name> <selected> <list> <list-rc> <market-rc> <install-rc>
     pass "$test_name"
   else
     fail "$test_name"
+  fi
+}
+
+# Claude Code 2.1.336 renders `claude plugin list` with non-install sections
+# after the installed list ("Session-only plugins (...)", "Synced from
+# claude.ai[ — ...]:", "Skills-directory plugins (...)", "Built-in plugins:"),
+# may print top-level "Note:" lines first, and with nothing installed prints
+# the non-install sections alone. Rejecting those shapes made every
+# `setup.sh` run stop at "Could not refresh installed plugins" (exit 1).
+# The fixture starts with a blank line, as the CLI separates sections.
+_PROV_LIST_TRAILER=$'\nSession-only plugins (--plugin-dir / --plugin-url):\n\n  ❯ orca-agent-view@inline\n    Version: 0.2.0\n    Path: /tmp/with space/orca-agent-view\n    Status: ✔ loaded\n\nBuilt-in plugins:\n\n  ❯ cc-plugin-agents-md@builtin\n    Status: ✔ enabled\n\n  ❯ cc-plugin-sec-default@builtin\n    Status: ✔ enabled · required by your org'
+
+{
+  test_name="plugin provenance: list parser accepts the 2.1.336 list shapes and emits only installed entries"
+  if (
+    source "$PROJECT_DIR/lib/plugin-provenance.sh"
+    _installed=$'Installed plugins:\n\n  ❯ owned@market\n    Version: 1.0.0\n    Scope: user\n    Status: ✔ enabled\n\n  • owned@market\n    Version: 1.0.0\n    Read from: /tmp/with space/owned\n    Scope: project\n    Status: ✘ disabled\n'
+    _expected=$'owned@market\tuser\nowned@market\tproject'
+    [[ "$(_plugin_provenance_list_exact_entries \
+      "${_installed}${_PROV_LIST_TRAILER}")" == "$_expected" ]] || exit 1
+    # CRLF output parses the same way.
+    [[ "$(_plugin_provenance_list_exact_entries \
+      "$(printf '%s%s\n' "$_installed" "$_PROV_LIST_TRAILER" \
+        | sed 's/$/\r/')")" == "$_expected" ]] || exit 1
+    # Top-level notes before the installed list are display-only.
+    [[ "$(_plugin_provenance_list_exact_entries \
+      "Note: installed_plugins.json could not be read and was rebuilt."$'\n\n'"${_installed}")" \
+      == "$_expected" ]] || exit 1
+    # Every non-install section, with standalone warning and error rows, is
+    # validated as display-only and never emitted.
+    _others=$'\nSynced from claude.ai — sync is off in this shell; these load only in a synced session:\n\n  ❯ foo@synced\n    Version: 1.0.0\n    Path: /x\n    Status: ✔ loaded\n\nSkills-directory plugins (.claude/skills/*):\n\n  ⚠ a warning about a skills directory\n\n  ❯ mine@skills-dir\n    Version: 0.1.0\n    Scope: user\n    Path: /y\n    Status: ✔ loaded\n\n  ❯ broken@skills-dir: ✘ manifest invalid\n\nBuilt-in plugins:\n\n  ❯ cc-plugin-x@builtin\n    Status: ✘ failed to load\n    Error: boom'
+    [[ "$(_plugin_provenance_list_exact_entries "${_installed}${_others}")" \
+      == "$_expected" ]] || exit 1
+    # A refused-marketplace error spans several lines indented by 11 spaces;
+    # the entry after it must still be emitted.
+    _refused=$'Installed plugins:\n\n  ❯ foo@evil-mkt\n    Version: 1.0.0\n    Scope: user\n    Status: not loaded\n    Error: Claude Code refuses the marketplace name "evil-mkt":\n           it looks like one of the official names.\n           (see the docs).\n\n  ❯ kit@claude-plugins-official\n    Version: 1\n    Scope: user\n    Status: ✔ enabled\n'
+    [[ "$(_plugin_provenance_list_exact_entries "$_refused")" \
+      == $'foo@evil-mkt\tuser\nkit@claude-plugins-official\tuser' ]] || exit 1
+    # Only an exact 11-space indent continues an Error: the next entry right
+    # after an Error line (2-space indent, ASCII ">" marker) is still emitted.
+    [[ "$(_plugin_provenance_list_exact_entries \
+      $'Installed plugins:\n\n  ❯ a@m\n    Scope: user\n    Error: refused\n  > hidden@m\n    Scope: user')" \
+      == $'a@m\tuser\nhidden@m\tuser' ]] || exit 1
+    # Nothing installed: the CLI prints the non-install sections alone (with
+    # or without notes first). That is a valid, empty list.
+    _zero="$(_plugin_provenance_list_exact_entries \
+      $'Built-in plugins:\n\n  ❯ cc-plugin-agents-md@builtin\n    Status: ✔ enabled')" \
+      && [[ -z "$_zero" ]] || exit 1
+    _zero="$(_plugin_provenance_list_exact_entries \
+      $'Note: a note\n'"$_PROV_LIST_TRAILER")" && [[ -z "$_zero" ]] \
+      || exit 1
+    # A plugin listed only in a non-install section is not a user-scope
+    # install, while the installed one still is (the list itself parses).
+    _mixed=$'Installed plugins:\n\n❯ owned@market\n  Scope: user\n\nBuilt-in plugins:\n\n❯ security-guidance@claude-plugins-official\n  Status: ✔ enabled'
+    [[ "$(_plugin_provenance_list_exact_entries "$_mixed")" \
+      == $'owned@market\tuser' ]] || exit 1
+    _plugin_provenance_list_has_user_exact "$_mixed" owned@market || exit 1
+    ! _plugin_provenance_list_has_user_exact "$_mixed" \
+      security-guidance@claude-plugins-official || exit 1
+  ); then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="plugin provenance: list parser keeps rejecting lists it cannot place"
+  if (
+    source "$PROJECT_DIR/lib/plugin-provenance.sh"
+    _ok=$'Installed plugins:\n\n❯ owned@market\n  Scope: user\n'
+    # unknown section header
+    ! _plugin_provenance_list_exact_entries \
+      "${_ok}"$'\nMystery plugins:\n\n❯ x@y\n  Status: ok' >/dev/null \
+      || exit 1
+    # an unknown section header after a known non-install section, which
+    # could carry installs (e.g. a future "Installed plugins (project):")
+    ! _plugin_provenance_list_exact_entries \
+      "${_ok}"$'\nBuilt-in plugins:\n\n  ❯ b@builtin\n    Status: ok\n\nMystery plugins:\n\n  ❯ hidden@m\n    Scope: user' \
+      >/dev/null || exit 1
+    ! _plugin_provenance_list_exact_entries \
+      $'Built-in plugins:\n\n  ❯ b@builtin\n    Status: ok\n\nInstalled plugins (project):\n\n  ❯ hidden@m\n    Scope: user' \
+      >/dev/null || exit 1
+    # the same section twice
+    ! _plugin_provenance_list_exact_entries \
+      "${_ok}"$'\nBuilt-in plugins:\n\n❯ a@builtin\n  Status: ok\n\nBuilt-in plugins:\n\n❯ b@builtin\n  Status: ok' \
+      >/dev/null || exit 1
+    # a second installed list (or the empty notice) after a non-install
+    # section: installs listed there could otherwise be read out of order
+    ! _plugin_provenance_list_exact_entries \
+      $'Built-in plugins:\n\n❯ a@builtin\n  Status: ok\n\nInstalled plugins:\n\n❯ owned@market\n  Scope: user' \
+      >/dev/null || exit 1
+    ! _plugin_provenance_list_exact_entries \
+      "${_ok}"$'\nBuilt-in plugins:\n\nNo plugins installed. Use `claude plugin install` to install a plugin.' \
+      >/dev/null || exit 1
+    # a header glued to an installed entry (no blank line before it) is not a
+    # section boundary, so it cannot end the installed list and hide installs
+    ! _plugin_provenance_list_exact_entries \
+      $'Installed plugins:\n\n❯ owned@market\n  Scope: user\n  Error: first line\nBuilt-in plugins:\n\n❯ hidden@market\n  Scope: user' \
+      >/dev/null || exit 1
+    # an 11-space continuation line that does not follow an Error line
+    ! _plugin_provenance_list_exact_entries \
+      $'Installed plugins:\n\n  ❯ owned@market\n    Version: 1.0.0\n           stray continuation\n    Scope: user' \
+      >/dev/null || exit 1
+    # an Error continuation must follow the Error directly: after a blank
+    # line, or with another indent, the line is checked as a field again
+    ! _plugin_provenance_list_exact_entries \
+      $'Installed plugins:\n\n  ❯ owned@market\n    Scope: user\n    Error: refused\n\n           detached continuation' \
+      >/dev/null || exit 1
+    ! _plugin_provenance_list_exact_entries \
+      $'Installed plugins:\n\n  ❯ owned@market\n    Scope: user\n    Error: refused\n    bogus text' \
+      >/dev/null || exit 1
+    # an installed entry left without its Scope before the next section
+    ! _plugin_provenance_list_exact_entries \
+      $'Installed plugins:\n\n❯ owned@market\n  Version: 1.0.0\n\nBuilt-in plugins:\n\n❯ a@builtin\n  Status: ok' \
+      >/dev/null || exit 1
+    # an installed header with no entries, a note after the installed header
+    # outside any entry, and an unknown field in an installed entry
+    ! _plugin_provenance_list_exact_entries $'Installed plugins:\n' \
+      >/dev/null || exit 1
+    ! _plugin_provenance_list_exact_entries \
+      $'Installed plugins:\n\nNote: stray\n❯ owned@market\n  Scope: user' \
+      >/dev/null || exit 1
+    ! _plugin_provenance_list_exact_entries \
+      "${_ok}"$'  Read-from: /x' >/dev/null || exit 1
+    # empty or unrelated output
+    ! _plugin_provenance_list_exact_entries '' >/dev/null || exit 1
+    ! _plugin_provenance_list_exact_entries $'Note: only a note' >/dev/null
+  ); then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="install_selected_plugins: update succeeds when the plugin list has built-in and session-only sections"
+  _prov_run_case trailer-update "security-guidance" \
+    $'❯ security-guidance@claude-plugins-official\n  Scope: user' \
+    0 0 0 true false true auto 0 "" false "" "$_PROV_LIST_TRAILER"
+  _case="$_PROV_DIR/state/trailer-update"
+  if [[ "$(cat "$_case/rc.txt")" == 0 ]] \
+    && ! grep -q "Could not refresh installed plugins" "$_case/out.log" \
+    && grep -q "Updated plugin: security-guidance" "$_case/out.log"; then
+    pass "$test_name"
+  else
+    fail "$test_name (rc=$(cat "$_case/rc.txt"); $(tr '\n' ' ' < "$_case/out.log"))"
+  fi
+}
+
+{
+  test_name="install_selected_plugins: with nothing installed yet (non-install sections only) it installs and records provenance"
+  _prov_run_case trailer-fresh "security-guidance" "" \
+    0 0 0 true false false auto 0 "" false "" "$_PROV_LIST_TRAILER"
+  _case="$_PROV_DIR/state/trailer-fresh"
+  _marker="$_case/home/.claude/.starter-kit-plugin-provenance.json"
+  if [[ "$(cat "$_case/rc.txt")" == 0 ]] \
+    && grep -qx "plugin install security-guidance --scope user" \
+      "$_case/calls.log" \
+    && jq -e '.installed_by_kit == [
+      "security-guidance@claude-plugins-official"]' "$_marker" >/dev/null; then
+    pass "$test_name"
+  else
+    fail "$test_name (rc=$(cat "$_case/rc.txt"); $(tr '\n' ' ' < "$_case/out.log"))"
   fi
 }
 

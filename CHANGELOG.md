@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.80.1] - 2026-12-04
+
+### Fixed
+- **Claude Code 2.1.336 で `setup.sh`（新規インストールと update）がプラグインの段階で「Could not refresh installed plugins after marketplace setup」と出して終了コード 1 で終わる問題を修正**: 2.1.336 の `claude plugin list` は、インストール済みの一覧（`Installed plugins:`）の後ろに、インストールではない節を出す。組み込みプラグインがあれば `Built-in plugins:`、条件によっては `Session-only plugins (--plugin-dir / --plugin-url):`（`--plugin-dir` / `--plugin-url` 付きで起動したセッション。Orca など）、`Synced from claude.ai:`、`Skills-directory plugins (.claude/skills/*):` も出る。プラグインが 1 つもインストールされていないときは、`Installed plugins:` も「No plugins installed...」も出さず、これらの節だけを出す。このほか、一覧の前に `Note:` 行を、項目に `Read from:` 欄や複数行の `Error:`（名前を拒否されたマーケットプレイス）を出すことがある。プラグインの導入記録（provenance）に使う一覧の解析（`lib/plugin-provenance.sh` の `_plugin_provenance_list_exact_entries`）は、知らない行が 1 つでもあると一覧全体を不正とみなす作りで、どの形も想定していなかった。このため、プラグインを選んだ新規インストール（standard / full）と、プラグインを選んでいる update がここで止まっていた（minimal など、プラグインを 1 つも選んでいない場合はこの段階に入らないため影響しない）
+  - **影響**: 配布ファイル、`settings.json`、`CLAUDE.md`、manifest、設定ファイルの書き込みはこの段階より前に終わるため影響しない。止まった後に行われなかった処理は、プラグインの導入・更新、Codex Plugin の設定（`run_codex_setup`）、Claude Code CLI の最終確認、新規インストール時の自動更新の動作確認、完了メッセージの表示。`/update-kit` と自動更新（`setup.sh --update --non-interactive`）も同じ処理を通る
+  - **修正**: 上の 4 つの節を既知の節として読み、中身（項目、欄、単独の警告行・エラー行）は表示用としてインストール済みには数えない（導入記録の対象にしない）。インストール済みの一覧はこれらの節より前にしか置けないものとし、節の見出しは空行の直後でだけ認める。これにより、エラー文の続きの行が見出しに見えても、それ以降のインストール済み項目が隠れることはない。これらの節だけの出力はインストール 0 件として受け入れる。一覧の前の `Note:` 行、項目の `Read from:` 欄と複数行の `Error:`（2 行目以降は空白 11 個の字下げ）、`•` / `>` のマーカーも受け入れる。既知でない見出し（これらの節の後ろに現れたものも含む）、同じ節の重複、これらの節の後のインストール済み一覧は一覧全体を不正とみなす。インストール済みの一覧の中の不明な欄・不正な ID も従来どおり不正とみなす（これらの節の中身は表示用なので、欄や ID の形は問わない）
+  - **テスト**: `tests/unit/test-setup-refactor.sh` に、2.1.336 の各形の受け入れと拒否の検査を追加した。あわせて、新しい節を含む一覧で `install_selected_plugins` が成功することを 2 つの場面で検査する。update では既存プラグインの更新、0 件からの新規導入では導入と導入記録まで確認する。修正前の解析ではこのうち 3 件が失敗し、実機と同じ警告が出ることを確認した。節の見出しを空行の直後に限る条件を外すと、拒否の検査が失敗することも確認した
+- **端末のない環境で update を実行すると、新しいプラグインの確認の途中で `/dev/tty: Device not configured` が表示される問題を修正**: Claude Code の Bash ツールから `/update-kit` を実行した場合など、制御端末のないプロセスでも `/dev/tty` はパーミッション上は読み取り可能に見える。`lib/plugin-adoption.sh` はこの読み取り可否（`-r`）だけで質問を出すかを判断していたため、質問文を出したあとで端末を開けずにシェルのエラーが表示されていた（候補は通知ファイルに残るため、表示以外の実害はなかった）。端末を実際に開けるか（サブシェルで開くので、POSIX モードのシェルでも失敗で終了しない）で判断するようにし、開けない場合は質問を出さずに通知だけを残す。質問中に端末が使えなくなった場合のエラー表示も抑えた。`tests/unit/test-plugin-adoption.sh` に、読み取り可能に見えて開けない入力（UNIX ソケット）での回帰テストを 3 件追加した（質問を出さずに通知だけを残すこと、質問中に開けなくてもエラーを表示しないこと、POSIX モードのシェルでも終了しないこと）
+
 ## [0.80.0] - 2026-12-04
 
 Addy Osmani「Your Ambition is your Agent's Bottleneck」（2026-12-02）の考え方のうち、キットで扱える部分を取り込んだ。採否の判断と却下・保留の理由は `docs/decisions/2026-12-ambition-bottleneck.md` にある。新しい hook、`ENABLE_*` キー、settings.json の変更はない。
