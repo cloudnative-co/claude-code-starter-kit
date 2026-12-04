@@ -338,7 +338,7 @@ deploy_hook_scripts() {
           warn "$STR_FRESH_DIR_EXISTS hooks/$name/"
           printf "  %s " "$STR_FRESH_DIR_PROMPT" >&2
           local reply=""
-          if read -r reply < /dev/tty 2>/dev/null; then true; else reply="n"; fi
+          if read -r reply 2>/dev/null < /dev/tty; then true; else reply="n"; fi
           case "$reply" in
             [Oo]*) action="overwrite" ;;
             [Ss]*) action="skip" ;;

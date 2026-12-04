@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.81.1] - 2026-12-05
+
+### Fixed
+- **端末のない環境で `setup.sh` を `--non-interactive` なしで実行すると、質問のたびに `/dev/tty: Device not configured` が表示される問題を修正**: Claude Code の Bash ツールから `setup.sh --update` を実行した場合など、制御端末のないプロセスでは `/dev/tty` を開けない。キットの質問は `read -r x < /dev/tty 2>/dev/null` の形で端末から答えを読み、開けなければ既定の答えで進む。しかし Bash はリダイレクトを左から順に処理するため、`2>/dev/null` が効く前に `/dev/tty` を開こうとして失敗し、シェルのエラーが表示されていた。v0.81.0 を実機に適用したとき、更新の最初の「ドライランでプレビューしますか」（`lib/deploy.sh`）で表示されたことで見つかった。0.80.1 で直した `lib/plugin-adoption.sh` と同じ原因
+  - **影響**: 表示だけ。どの質問も既定の答えで進んでおり、動作は変わらない
+  - **修正**: `lib/deploy.sh`（4 か所）、`lib/merge.sh`（3 か所）、`lib/update.sh`（4 か所）、`lib/prerequisites.sh`、`setup.sh` の 13 か所で、`2>/dev/null` を入力のリダイレクトより前に置いた。既定の答えと終了コードは変わらない
+  - **テスト**: `tests/unit/test-interactive-prompts.sh` に 3 件追加した。開けない入力を与えたときに、ディレクトリの上書き確認と CLAUDE.md の移行確認がエラーを表示せずに既定の答えで進むことを確かめる 2 件と、出荷するスクリプトの端末からの `read` がすべて `2>/dev/null` を先に置いているかを調べる静的な検査 1 件。修正を 1 か所ずつ元に戻すと、該当するテストが失敗することを確認した
+
 ## [0.81.0] - 2026-12-05
 
 ### Changed

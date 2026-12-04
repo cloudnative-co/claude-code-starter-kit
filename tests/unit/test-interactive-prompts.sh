@@ -150,6 +150,82 @@ _ip_setup_copy_dirs() {
   fi
 }
 
+# When the prompt terminal cannot be opened (no controlling terminal, as under
+# `claude -p` or CI), the read falls back to its default without printing the
+# shell's open error. Bash applies redirections left to right, so the stderr
+# redirect has to precede the input redirect: `read -r x < /dev/tty 2>/dev/null`
+# printed "/dev/tty: Device not configured" before falling back.
+_ip_tty_saved="$_TTY_INPUT"
+_ip_tty_missing="$(mktemp -d)"
+_SETUP_TMP_FILES+=("$_ip_tty_missing")
+_TTY_INPUT="$_ip_tty_missing/no-such-tty"
+_ip_err="$(mktemp)"
+_SETUP_TMP_FILES+=("$_ip_err")
+
+{
+  test_name="interactive-prompts: _copy_dir_safe falls back to new-only without an open error when the tty cannot be opened"
+  _ip_setup_copy_dirs
+  _FRESH_SKIPPED_FILES=()
+  _rc=0
+  _copy_dir_safe "true" "$_ip_src" "$_ip_dest" >/dev/null 2>"$_ip_err" || _rc=$?
+  if [[ "$_rc" -eq 0 ]] \
+    && [[ "$(cat "$_ip_dest/a.md")" == "old-a" ]] \
+    && [[ "$(cat "$_ip_dest/sub/b.md")" == "new-b" ]] \
+    && ! grep -qF "$_TTY_INPUT" "$_ip_err" \
+    && ! grep -qi 'no such file' "$_ip_err"; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+
+{
+  test_name="interactive-prompts: _build_claude_md_safe falls back to skip without an open error when the tty cannot be opened"
+  CLAUDE_DIR="$(mktemp -d)"
+  _SETUP_TMP_FILES+=("$CLAUDE_DIR")
+  printf '# My Rules\n\n- my custom user line\n' > "$CLAUDE_DIR/CLAUDE.md"
+  _before="$(mktemp)"
+  _SETUP_TMP_FILES+=("$_before")
+  cp "$CLAUDE_DIR/CLAUDE.md" "$_before"
+  _FRESH_SKIPPED_FILES=()
+  _rc=0
+  _build_claude_md_safe >/dev/null 2>"$_ip_err" || _rc=$?
+  if [[ "$_rc" -eq 0 ]] \
+    && cmp -s "$_before" "$CLAUDE_DIR/CLAUDE.md" \
+    && [[ ${#_FRESH_SKIPPED_FILES[@]} -eq 1 ]] \
+    && ! grep -qF "$_TTY_INPUT" "$_ip_err" \
+    && ! grep -qi 'no such file' "$_ip_err"; then
+    pass "$test_name"
+  else
+    fail "$test_name"
+  fi
+}
+_TTY_INPUT="$_ip_tty_saved"
+
+# Every shipped prompt read from the terminal must redirect stderr before
+# opening it, so the fallback stays silent. A read whose terminal redirect
+# comes first, or that has no stderr redirect at all, is reported.
+if ! git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree &>/dev/null; then
+  skip "interactive-prompts: shipped terminal reads silence the open error" "needs a git checkout"
+else
+  _ip_tty_reads="$(
+    git -C "$PROJECT_DIR" grep -nE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' \
+      -- '*.sh' ':!tests' \
+      | grep -vE ':[0-9]+:[[:space:]]*#' || true
+  )"
+  _ip_bad_reads="$(
+    printf '%s\n' "$_ip_tty_reads" \
+      | grep -vE 'read[[:space:]]+(-[A-Za-z]+[[:space:]]+)*[A-Za-z_][A-Za-z0-9_]*[[:space:]]+2>/dev/null[[:space:]]+<[[:space:]]*("\$\{_TTY_INPUT:-/dev/tty\}"|/dev/tty)([^A-Za-z0-9_]|$)' \
+      | grep -v '^$' || true
+  )"
+  if [[ -n "$_ip_tty_reads" ]] && [[ -z "$_ip_bad_reads" ]]; then
+    pass "interactive-prompts: shipped terminal reads silence the open error"
+  else
+    printf '    terminal reads to fix:\n%s\n' "${_ip_bad_reads:-    (no terminal reads found)}" >&2
+    fail "interactive-prompts: shipped terminal reads silence the open error"
+  fi
+fi
+
 # Reset shared-process state so later test files see defaults
 unset _TTY_INPUT
 unset _MERGE_INTERACTIVE

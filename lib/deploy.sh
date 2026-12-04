@@ -1293,7 +1293,7 @@ _copy_dir_safe() {
     warn "$STR_FRESH_DIR_EXISTS $label/"
     printf "  %s " "$STR_FRESH_DIR_PROMPT" >&2
     local reply=""
-    if read -r reply < "${_TTY_INPUT:-/dev/tty}" 2>/dev/null; then
+    if read -r reply 2>/dev/null < "${_TTY_INPUT:-/dev/tty}"; then
       true
     else
       reply="n"
@@ -1985,7 +1985,7 @@ _claude_md_migration_prompt() {
   while true; do
     printf "  %s " "$STR_CLAUDEMD_MIGRATION_PROMPT" >&2
     local reply=""
-    if read -r reply < "${_TTY_INPUT:-/dev/tty}" 2>/dev/null; then true; else reply="s"; fi
+    if read -r reply 2>/dev/null < "${_TTY_INPUT:-/dev/tty}"; then true; else reply="s"; fi
     case "$reply" in
       [Mm]*)
         local merged
@@ -2323,7 +2323,7 @@ _offer_dryrun_preview() {
   info "$message"
   printf "  [Y]es / [N]o ? " >&2
   local _dr_offer=""
-  if read -r _dr_offer < /dev/tty 2>/dev/null; then true; else _dr_offer="n"; fi
+  if read -r _dr_offer 2>/dev/null < /dev/tty; then true; else _dr_offer="n"; fi
   case "$_dr_offer" in
     [Yy]*)
       info "Preview requested. Launching simulation..."
@@ -2349,7 +2349,7 @@ _offer_dryrun_preview() {
       info "$STR_DRYRUN_PROCEED"
       printf "  [Y]es / [N]o ? " >&2
       local _dr_proceed=""
-      if read -r _dr_proceed < /dev/tty 2>/dev/null; then true; else _dr_proceed="n"; fi
+      if read -r _dr_proceed 2>/dev/null < /dev/tty; then true; else _dr_proceed="n"; fi
       case "$_dr_proceed" in
         [Yy]*) ;;
         *)
