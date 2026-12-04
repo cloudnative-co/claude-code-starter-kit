@@ -339,6 +339,161 @@ source "$PROJECT_DIR/lib/prerequisites.sh"
 # shellcheck source=lib/codex-setup.sh
 source "$PROJECT_DIR/lib/codex-setup.sh"
 
+# ---------------------------------------------------------------------------
+# OpenAI API key smoke test (_smoke_test_openai_key): the Responses probe must
+# not depend on any model, and 401/403 are the only Responses failures.
+# ---------------------------------------------------------------------------
+STR_CODEX_API_KEY_SMOKE_TESTING="Checking OpenAI API key access"
+STR_CODEX_API_KEY_SMOKE_OK="OpenAI API key access verified"
+STR_CODEX_API_KEY_SMOKE_FAILED="OpenAI API key access check failed"
+STR_CODEX_API_KEY_RETRY_YES="Retry"
+STR_CODEX_API_KEY_RETRY_NO="Later"
+
+_FAKE_CURL_LOG="$(mktemp)"
+_FAKE_CURL_ARGV_LOG="$(mktemp)"
+FAKE_CURL_MODELS_CODE=200
+FAKE_CURL_RESPONSES_CODE=400
+# Stands in for curl as _smoke_test_openai_key calls it: records the URL, the
+# -d body and the --config stdin, prints the status code chosen for the URL.
+curl() {
+  printf '%s\n' "$*" >> "$_FAKE_CURL_ARGV_LOG"
+  local _url="" _data="" _stdin=""
+  while (($#)); do
+    case "$1" in
+      -d) _data="$2"; shift 2; continue ;;
+      https://*) _url="$1" ;;
+    esac
+    shift
+  done
+  _stdin="$(cat)"
+  printf 'url=%s data=%s stdin=%s\n' "$_url" "$_data" "${_stdin//$'\n'/|}" >> "$_FAKE_CURL_LOG"
+  case "$_url" in
+    */v1/models) printf '%s' "$FAKE_CURL_MODELS_CODE" ;;
+    */v1/responses) printf '%s' "$FAKE_CURL_RESPONSES_CODE" ;;
+    *) printf '000' ;;
+  esac
+}
+_reset_fake_curl() {
+  : > "$_FAKE_CURL_LOG"
+  : > "$_FAKE_CURL_ARGV_LOG"
+  FAKE_CURL_MODELS_CODE=200
+  FAKE_CURL_RESPONSES_CODE=400
+}
+
+_smoke_saved_key="${OPENAI_API_KEY-}"
+export OPENAI_API_KEY="sk-test-smoke-key"
+
+# A model-less request is rejected as 400 once auth passes: that is success.
+_reset_fake_curl
+if _smoke_test_openai_key \
+  && assert_matches "url=https://api.openai.com/v1/responses data=\{\} " "$(cat "$_FAKE_CURL_LOG")"; then
+  pass "codex-smoke: models 200 + responses 400 passes with a {} body"
+else
+  fail "codex-smoke: a valid key (models 200, responses 400) should pass with a {} body"
+fi
+
+# The probe must name no model, so a model shutdown cannot break it.
+_smoke_body="$(declare -f _smoke_test_openai_key)"
+if ! [[ "$_smoke_body" =~ \"model\" ]] \
+  && ! [[ "$(grep -o 'data=[^ ]*' "$_FAKE_CURL_LOG")" =~ model ]]; then
+  pass "codex-smoke: the Responses probe names no model"
+else
+  fail "codex-smoke: the Responses probe must not name a model (retired models and per-project model limits break it)"
+fi
+
+for _code in 401 403; do
+  _reset_fake_curl
+  FAKE_CURL_RESPONSES_CODE="$_code"
+  if ! _smoke_test_openai_key; then
+    pass "codex-smoke: responses $_code fails the check"
+  else
+    fail "codex-smoke: responses $_code (no Responses access) should fail the check"
+  fi
+done
+
+_reset_fake_curl
+FAKE_CURL_MODELS_CODE=401
+if ! _smoke_test_openai_key; then
+  pass "codex-smoke: models 401 fails the check"
+else
+  fail "codex-smoke: models 401 (bad key) should fail the check"
+fi
+
+# The key travels on stdin (--config -), never on argv.
+_reset_fake_curl
+_smoke_test_openai_key || true
+if ! grep -q 'sk-test-smoke-key' "$_FAKE_CURL_ARGV_LOG" \
+  && assert_equals "2" "$(grep -c 'stdin=header = "Authorization: Bearer sk-test-smoke-key"' "$_FAKE_CURL_LOG")"; then
+  pass "codex-smoke: the key is passed on stdin, not argv"
+else
+  fail "codex-smoke: the key must reach curl via --config stdin only"
+fi
+
+_reset_fake_curl
+OPENAI_API_KEY=""
+if ! _smoke_test_openai_key && ! [[ -s "$_FAKE_CURL_LOG" ]]; then
+  pass "codex-smoke: an empty key fails without calling the API"
+else
+  fail "codex-smoke: an empty key should fail before any API call"
+fi
+
+# Retry after a failed smoke test must ask for a new key: the current key still
+# passes /v1/models, so _ensure_openai_key_for_codex would hand it back unchanged.
+_SMOKE_RESULTS=()
+_SMOKE_CALLS=0
+_PROMPT_KEY_CALLS=0
+_ENSURE_KEY_CALLS=0
+_smoke_test_openai_key() {
+  local _rc="${_SMOKE_RESULTS[$_SMOKE_CALLS]:-1}"
+  _SMOKE_CALLS=$((_SMOKE_CALLS + 1))
+  return "$_rc"
+}
+_prompt_openai_key() {
+  _PROMPT_KEY_CALLS=$((_PROMPT_KEY_CALLS + 1))
+  export OPENAI_API_KEY="sk-test-new-key"
+  return 0
+}
+_ensure_openai_key_for_codex() {
+  _ENSURE_KEY_CALLS=$((_ENSURE_KEY_CALLS + 1))
+  return 0
+}
+_run_with_timeout() { cat >/dev/null; return 0; }
+
+_SMOKE_RESULTS=(1 0)
+run_func _confirm_api_key_auth_ready "$HOME/.bashrc" <<< $'1\n'
+if assert_equals "0" "$_RF_RC" \
+  && assert_equals "2" "$_SMOKE_CALLS" \
+  && assert_equals "1" "$_PROMPT_KEY_CALLS" \
+  && assert_equals "0" "$_ENSURE_KEY_CALLS"; then
+  pass "codex-smoke: retry after a failed smoke test asks for a new key"
+else
+  fail "codex-smoke: retry should prompt for a new key, not reuse the current one (smoke=$_SMOKE_CALLS prompt=$_PROMPT_KEY_CALLS ensure=$_ENSURE_KEY_CALLS)"
+fi
+
+_SMOKE_RESULTS=(1)
+_SMOKE_CALLS=0
+_PROMPT_KEY_CALLS=0
+run_func _confirm_api_key_auth_ready "$HOME/.bashrc" <<< $'2\n'
+if assert_equals "1" "$_RF_RC" \
+  && assert_equals "1" "$_SMOKE_CALLS" \
+  && assert_equals "0" "$_PROMPT_KEY_CALLS"; then
+  pass "codex-smoke: declining the retry returns failure without prompting"
+else
+  fail "codex-smoke: declining the retry should return 1 without prompting (rc=$_RF_RC prompt=$_PROMPT_KEY_CALLS)"
+fi
+
+unset -f curl _reset_fake_curl
+rm -f "$_FAKE_CURL_LOG" "$_FAKE_CURL_ARGV_LOG"
+if [[ -n "$_smoke_saved_key" ]]; then
+  export OPENAI_API_KEY="$_smoke_saved_key"
+else
+  unset OPENAI_API_KEY
+fi
+# shellcheck source=lib/prerequisites.sh
+source "$PROJECT_DIR/lib/prerequisites.sh"
+# shellcheck source=lib/codex-setup.sh
+source "$PROJECT_DIR/lib/codex-setup.sh"
+
 _has_codex_plugin() { [[ "$MOCK_HAS_PLUGIN" == "true" ]]; }
 _has_legacy_mcp() { [[ "$MOCK_HAS_MCP" == "true" ]]; }
 _codex_cli_ready() { [[ "$MOCK_CLI_READY" == "true" ]]; }
