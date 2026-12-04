@@ -425,6 +425,35 @@ else
   fail "prerequisites: _detect_bash4 could not find Bash 4+"
 fi
 
+# ── _reexec_setup_under_bash reports a failed exec instead of exiting ─────
+
+# A non-interactive shell exits on a failed exec unless execfail is set, so
+# run the helper in a fresh `bash -c` the way setup.sh runs it. The helper
+# must come back with 1 and print the error, and the caller must keep going.
+for _reexec_bash in /bin/bash "$BASH"; do
+  _reexec_out="$("$_reexec_bash" -c '
+    set -euo pipefail
+    source "$1/lib/colors.sh"
+    source "$1/lib/prerequisites.sh"
+    _SETUP_SCRIPT_PATH=/nonexistent/setup.sh
+    _SETUP_ORIG_ARGS=()
+    _rc=0
+    _reexec_setup_under_bash /nonexistent/bash-4 2>&1 || _rc=$?
+    printf "rc=%s\n" "$_rc"
+    shopt -q execfail && echo execfail-left-on || echo execfail-off
+    [[ "$-" == *e* ]] && echo errexit-restored || echo errexit-lost
+  ' reexec-test "$PROJECT_DIR" 2>&1)" || true
+  if assert_matches 'Failed to re-exec under /nonexistent/bash-4' "$_reexec_out" \
+    && assert_matches 'rc=1' "$_reexec_out" \
+    && assert_matches 'execfail-off' "$_reexec_out" \
+    && assert_matches 'errexit-restored' "$_reexec_out"; then
+    pass "prerequisites: failed re-exec returns 1 with an error ($_reexec_bash)"
+  else
+    fail "prerequisites: failed re-exec should return 1 and report it ($_reexec_bash): $_reexec_out"
+  fi
+done
+unset _reexec_bash _reexec_out
+
 # ── _is_bash4_candidate validates candidate version ──────────────────────
 
 _tmpdir="$(mktemp -d)"

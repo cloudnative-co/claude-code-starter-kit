@@ -2917,7 +2917,7 @@ _mdm_resolve_target_identity() { # <user-output-var> <uid-output-var>
     mdm_log R2 "対象ユーザーが実在しない（dscl で解決不能）: '$_u'"
     return "$MDM_EXIT_USER"
   fi
-  if ! printf '%s' "$_uid" | grep -qE '^[0-9]+$'; then
+  if ! grep -qE '^[0-9]+$' < <(printf '%s' "$_uid"); then
     mdm_log R2 "対象ユーザーが実在しない（dscl で解決不能）: '$_u'"
     return "$MDM_EXIT_USER"
   fi
@@ -3378,7 +3378,7 @@ mdm_resolve_ref_sha() {
     _mdm_git_network -C "$_repo" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
       fetch --quiet "$_remote_url" "$_ref" 2>/dev/null || return "$MDM_EXIT_SETUP"
     _sha="$(_mdm_git -C "$_repo" rev-parse --verify "FETCH_HEAD^{commit}" 2>/dev/null || true)"
-  elif printf '%s' "$_ref" | grep -qE '^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$'; then
+  elif grep -qE '^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$' < <(printf '%s' "$_ref"); then
     _sha="$(_mdm_git -C "$_repo" rev-parse --verify "${_ref}^{commit}" 2>/dev/null || true)"
   else
     # 明示 fetch → FETCH_HEAD の commit を真実とする（ローカル ref を更新しないことがあるため）
@@ -3609,7 +3609,7 @@ mdm_build_setup_argv() {
 _mdm_boot_validate_gitref() {
   local _ref="$1"
   [[ -z "$_ref" ]] && return 1
-  if printf '%s' "$_ref" | grep -qE '^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$'; then
+  if grep -qE '^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$' < <(printf '%s' "$_ref"); then
     return 0
   fi
   /usr/bin/git check-ref-format --branch "$_ref" >/dev/null 2>&1
@@ -4483,7 +4483,7 @@ _mdm_resolve_brew_pkg_url() {
   # API 応答の改ざん/汚染があっても github.com/Homebrew/brew 以外へ飛ばない。
   # アセット名は Homebrew-<version>.pkg（旧）と Homebrew.pkg（6.0.11 で実測の現行）
   # の両方を許容する。
-  if ! printf '%s' "$_url" | grep -qE '^https://github\.com/Homebrew/brew/releases/download/[^/[:space:]]+/Homebrew[^/[:space:]]*\.pkg$'; then
+  if ! grep -qE '^https://github\.com/Homebrew/brew/releases/download/[^/[:space:]]+/Homebrew[^/[:space:]]*\.pkg$' < <(printf '%s' "$_url"); then
     mdm_log R3 "Homebrew pkg URL が公式リリース配布パスでない: $_url"
     return 1
   fi
@@ -4502,8 +4502,8 @@ _mdm_resolve_brew_pkg_url() {
 _MDM_BREW_TEAM_ID="927JGANW46"
 _mdm_check_brew_signature_output() {
   local _out="$1"
-  printf '%s' "$_out" | grep -q 'Developer ID Installer' || return 1
-  printf '%s' "$_out" | grep -q "Developer ID Installer: .*(${_MDM_BREW_TEAM_ID})" || return 1
+  grep -q 'Developer ID Installer' < <(printf '%s' "$_out") || return 1
+  grep -q "Developer ID Installer: .*(${_MDM_BREW_TEAM_ID})" < <(printf '%s' "$_out") || return 1
   return 0
 }
 
@@ -4676,10 +4676,10 @@ _mdm_claude_cli_signature_trusted() { # <fd-bound-snapshot>
   _mdm_claude_codesign --verify --strict -R "$_requirement" \
     "$_snapshot" >/dev/null 2>&1 \
     && _details="$(_mdm_claude_codesign -dv --verbose=4 "$_snapshot" 2>&1)" \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx 'Identifier=com.anthropic.claude-code' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx 'TeamIdentifier=Q6L2SF6YDW' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Developer ID Application: Anthropic PBC (Q6L2SF6YDW)'
+    && /usr/bin/grep -qx 'Identifier=com.anthropic.claude-code' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx 'TeamIdentifier=Q6L2SF6YDW' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Developer ID Application: Anthropic PBC (Q6L2SF6YDW)' < <(printf '%s\n' "$_details")
 }
 
 _mdm_cli_present_for_home() {
@@ -13469,15 +13469,15 @@ _mdm_node_runtime_signature_valid() { # <node-binary>
     -- "$_node" >/dev/null 2>&1 || return 1
   _details="$(_mdm_node_runtime_codesign -dv --verbose=4 -- "$_node" 2>&1)" \
     || return 1
-  printf '%s\n' "$_details" | /usr/bin/grep -qx 'Identifier=node' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      "TeamIdentifier=${_MDM_NODE_TEAM_ID}" \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Developer ID Application: Node.js Foundation (HX7739G8FX)' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Developer ID Certification Authority' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Apple Root CA'
+  /usr/bin/grep -qx 'Identifier=node' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      "TeamIdentifier=${_MDM_NODE_TEAM_ID}" < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Developer ID Application: Node.js Foundation (HX7739G8FX)' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Developer ID Certification Authority' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Apple Root CA' < <(printf '%s\n' "$_details")
 }
 
 _mdm_node_runtime_provenance() { # <arch> <url> <sha256>
@@ -15946,16 +15946,16 @@ _mdm_component_ghostty_signed() { # <application-bundle>
     -- "$_app" >/dev/null 2>&1 \
     && _details="$(_mdm_component_ghostty_codesign \
       -dv --verbose=4 -- "$_app" 2>&1)" \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Identifier=com.mitchellh.ghostty' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'TeamIdentifier=24VZTF6M5V' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Developer ID Application: Mitchell Hashimoto (24VZTF6M5V)' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Developer ID Certification Authority' \
-    && printf '%s\n' "$_details" | /usr/bin/grep -qx \
-      'Authority=Apple Root CA'
+    && /usr/bin/grep -qx \
+      'Identifier=com.mitchellh.ghostty' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'TeamIdentifier=24VZTF6M5V' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Developer ID Application: Mitchell Hashimoto (24VZTF6M5V)' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Developer ID Certification Authority' < <(printf '%s\n' "$_details") \
+    && /usr/bin/grep -qx \
+      'Authority=Apple Root CA' < <(printf '%s\n' "$_details")
 }
 
 # This inventory mirrors lib/fonts-mdm.sh. The unit contract compares the
