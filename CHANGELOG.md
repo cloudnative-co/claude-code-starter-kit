@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.79.5] - 2026-12-04
+
+### Fixed
+- **Codex を API キーで認証するときの OpenAI キー確認（smoke test）が、特定のモデル（`gpt-4o-mini`）に依存していた問題を修正**: `_smoke_test_openai_key`（`lib/codex-setup.sh`）は、`/v1/models` の GET でキーの認証を確かめたあと、Codex が使う `/v1/responses` を呼べるか（モデル一覧は読めても Responses を呼べない制限付きキーでないか）を、`{"model":"gpt-4o-mini","input":"test"}` を POST して確認していた。Responses 側は 401 / 403 だけを失敗とみなす。OpenAI は `gpt-4o-mini-2024-07-18` を 2027-01-14 に停止する予定で、推奨後継は `gpt-6-luna`（[deprecations](https://developers.openai.com/api/docs/deprecations)）。停止後にこのリクエストが 401 / 403 で拒否されると、正しいキーでも確認に失敗する。ただし停止したモデルへのリクエストにどのステータスが返るかは公式に記載がない。一方、後継モデルに置き換えると、そのモデルを使えないプロジェクトで 403 が返り、正しいキーを失敗と判定するおそれがある。さらに、この確認のたびに課金対象の推論が 1 回実行されていた
+  - **修正**: Responses への POST の本文を `{}`（モデルを指定しない空のリクエスト）にした。「401 / 403 なら Responses を呼べない、それ以外なら呼べる」という従来の判定は変えていない。モデルを指定しないので、モデルの停止やプロジェクトごとのモデル制限の影響を受けず、推論も要求しない。OpenAI は本文の検証より先にキーの権限（スコープ）を確認する。2026-12-04 に実際のキーで確かめた結果、Responses の権限を外した制限付きキー（List models は Read、Model capabilities は None）は `{}` に対して 401（`Missing scopes: api.responses.write`）を受け取り、全権限のキーと読み取り専用のキー（Read only。読み取り専用でも Responses で応答を生成できることを確認した）は 400 を受け取った。`/v1/models` の確認、キーを `curl --config -`（stdin）で渡す方式、10 秒のタイムアウトは変更していない
+  - **再試行で同じキーが再利用される問題も修正**: smoke test に失敗したあと「再試行」を選ぶと、`_ensure_openai_key_for_codex` が呼ばれていた。この関数は、既存のキーが `/v1/models` を通過すればそのまま返すため、Responses だけを拒否されたキーでは再試行しても同じキーで同じ失敗を繰り返していた（「後で設定」を選べば抜けられる）。再試行では `_prompt_openai_key` を直接呼び、必ず新しいキーの入力を求めるようにした
+  - **既存インストールへの影響**: 設定ファイルや保存済みのキーは変更しない。次回の `setup.sh --update`（`/update-kit`、自動アップデート、`install.sh` の再実行）で、新しい `lib/codex-setup.sh` が使われる。この確認が実行されるのは、Codex Plugin のセットアップで API キー認証を選んだときだけ
+  - **回帰テスト**: `tests/unit/test-codex-setup.sh` に 9 件のテストを追加した。`curl` を差し替え、本文が `{}` でモデル名を含まないこと、`/v1/models` が 200 かつ Responses が 400 なら成功、Responses の 401 / 403 と `/v1/models` の 401 は失敗、キーが argv ではなく stdin で渡ること、キーが空なら API を呼ばずに失敗すること、再試行では新しいキーの入力を求め既存キーを再利用しないこと、再試行を断ると入力を求めずに失敗を返すこと、を確認する。修正前のコードでは 9 件中 3 件が失敗する（本文が `{}` であること、モデル名を含まないこと、再試行で新しいキーを求めること）
+
 ## [0.79.4] - 2026-12-04
 
 `web-content-extraction` skill の `undici` 脆弱性を解消（Dependabot alert #48〜#63）。
