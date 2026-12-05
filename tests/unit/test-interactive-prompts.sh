@@ -272,7 +272,12 @@ else
               head = "^if read -r " id " 2>/dev/null < " tty "; then$"
               neg = "^if ! read -r " id " 2>/dev/null < " tty "; then$"
             }
-            function to_stderr(l) { return l ~ /(^|[^0-9&])1?>&2$/ }
+            # `>&2` (or `1>&2`) must end the line and be its only redirect:
+            # `2>/dev/null >&2` would send the prompt to /dev/null.
+            function to_stderr(l,   t) {
+              t = l
+              return l ~ /(^|[^0-9&])1?>&2$/ && gsub(/>/, "", t) == 1 && index(l, "<") == 0
+            }
             # No stdout output is allowed next to a prompt: some prompt
             # functions return their answer on stdout (`x="$(_prompt_...)"`),
             # where a stray line would end up in the value. The one exception
