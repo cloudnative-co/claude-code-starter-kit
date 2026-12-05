@@ -268,7 +268,7 @@ _merge_arrays_3way() {
         printf "  %s\n" "$item" >&2
         printf "  %s " "$STR_MERGE_ARRAY_KEEP_REMOVE" >&2
         local reply
-        if read -r reply < /dev/tty 2>/dev/null; then
+        if read -r reply 2>/dev/null < /dev/tty; then
           true
         else
           reply="k"
@@ -350,7 +350,7 @@ _prompt_array_conflict() {
 
   while true; do
     local reply
-    if read -r reply < /dev/tty 2>/dev/null; then
+    if read -r reply 2>/dev/null < /dev/tty; then
       true
     else
       reply="k"
@@ -427,7 +427,7 @@ _prompt_scalar_conflict() {
   printf "  %s " "$STR_MERGE_SCALAR_PROMPT" >&2
 
   local reply
-  if read -r reply < /dev/tty 2>/dev/null; then
+  if read -r reply 2>/dev/null < /dev/tty; then
     true
   else
     reply="k"

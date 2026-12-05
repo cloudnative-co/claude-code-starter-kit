@@ -212,7 +212,7 @@ _update_claude_md() {
     printf "\n" >&2
     printf "  %s " "$STR_CLAUDEMD_MIGRATION_PROMPT" >&2
     local reply=""
-    if read -r reply < /dev/tty 2>/dev/null; then true; else reply="s"; fi
+    if read -r reply 2>/dev/null < /dev/tty; then true; else reply="s"; fi
     case "$reply" in
       [Mm]*)
         # Keep the entire current content as user section
@@ -293,7 +293,7 @@ _update_claude_md() {
   while true; do
     printf "  %s " "$STR_CLAUDEMD_KIT_CONFLICT_PROMPT" >&2
     local choice=""
-    if read -r choice < /dev/tty 2>/dev/null; then true; else choice="k"; fi
+    if read -r choice 2>/dev/null < /dev/tty; then true; else choice="k"; fi
     case "$choice" in
       [Uu]*)
         _replace_kit_section "$current" "$new_kit_section" || return 2
@@ -340,7 +340,7 @@ _prompt_file_action() {
     warn "$STR_UPDATE_FILE_CHANGED: ~/${display_path}"
     printf "  [A]ppend / [S]kip / [D]iff ? " >&2
     local choice=""
-    if read -r choice < /dev/tty 2>/dev/null; then
+    if read -r choice 2>/dev/null < /dev/tty; then
       true
     else
       choice="s"
@@ -1713,7 +1713,7 @@ _update_file() {
     info "$STR_MERGE_FILE_DELETED ${current#"$HOME"/}"
     printf "  %s " "$STR_MERGE_FILE_RESTORE_PROMPT" >&2
     local choice=""
-    if read -r choice < /dev/tty 2>/dev/null; then
+    if read -r choice 2>/dev/null < /dev/tty; then
       true
     else
       choice="s"

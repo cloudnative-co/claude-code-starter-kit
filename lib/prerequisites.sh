@@ -2428,7 +2428,7 @@ check_prerequisites() {
     info "The above tools are needed to run the simulation. Install them?"
     printf "  [Y]es / [N]o ? " >&2
     local _dr_confirm=""
-    if read -r _dr_confirm < /dev/tty 2>/dev/null; then
+    if read -r _dr_confirm 2>/dev/null < /dev/tty; then
       true
     else
       _dr_confirm="n"
