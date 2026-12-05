@@ -249,8 +249,10 @@ else
   #   if read -r V 2>/dev/null < TTY; then true; else V="x"; printf "\n" >&2; fi
   #   if read -r V 2>/dev/null < TTY; then / true / else / V="x" / printf "\n" >&2 / fi
   #   if ! read -r V 2>/dev/null < TTY; then / printf "\n" >&2 / return N / fi
-  # where TTY is /dev/tty or "${_TTY_INPUT:-/dev/tty}". Awk also reports how
-  # many reads it checked; that must match the grep above.
+  # where TTY is /dev/tty or "${_TTY_INPUT:-/dev/tty}". The fallback newline
+  # goes to stderr, so the prompt must too: the nearest printf/echo within the
+  # 6 lines before the read (the prompt itself) must end in >&2. Awk
+  # also reports how many reads it checked; that must match the grep above.
   _ip_no_newline="$(
     _ip_git_grep -lE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' -- '*.sh' ':!tests' \
       | while IFS= read -r _ip_f; do
@@ -265,9 +267,17 @@ else
               head = "^if read -r " id " 2>/dev/null < " tty "; then$"
               neg = "^if ! read -r " id " 2>/dev/null < " tty "; then$"
             }
+            function stderr_prompt(   i, l) {
+              for (i = 1; i <= 6; i++) {
+                l = prev[i]
+                if (l ~ /(^|[;[:space:]])(printf|echo)[[:space:]]/) return (l ~ />&2$/)
+              }
+              return 0
+            }
             /^[[:space:]]*#/ { next }
             /(^|[^A-Za-z0-9_])read[[:space:]].*\/dev\/tty/ {
               line = trim($0); start = FNR; checked++
+              if (!stderr_prompt()) print f ":" start " (prompt not written to stderr just before the read)"
               split(line, w, " "); var = (w[2] == "!") ? w[5] : w[4]
               if (line ~ one) {
                 if (index(line, "else " var "=\"") == 0) print f ":" start
@@ -281,6 +291,7 @@ else
                 print f ":" start
               }
             }
+            { for (i = 6; i > 1; i--) prev[i] = prev[i - 1]; prev[1] = trim($0) }
             END { print "#checked " checked + 0 }
           ' "$PROJECT_DIR/$_ip_f" || printf '%s: the check could not read this file\n' "$_ip_f"
         done
