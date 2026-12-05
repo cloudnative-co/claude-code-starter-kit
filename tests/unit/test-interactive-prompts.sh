@@ -250,8 +250,12 @@ else
   #   if read -r V 2>/dev/null < TTY; then / true / else / V="x" / printf "\n" >&2 / fi
   #   if ! read -r V 2>/dev/null < TTY; then / printf "\n" >&2 / return N / fi
   # where TTY is /dev/tty or "${_TTY_INPUT:-/dev/tty}". The fallback newline
-  # goes to stderr, so the prompt must too: the nearest printf/echo within the
-  # 6 lines before the read (the prompt itself) must end in >&2. Awk
+  # goes to stderr, so the prompt must too. Walking back from the read over
+  # blank, `local`, assignment and if/else/fi/while lines (up to 8 lines),
+  # every printf/echo met before any other statement must either end in `>&2`
+  # or `1>&2`, or be a stdout line that ends with a newline (so a prompt chosen
+  # by if/else is checked on both branches, and `2>&2` does not count). There
+  # must be at least one stderr printf/echo. Awk
   # also reports how many reads it checked; that must match the grep above.
   _ip_no_newline="$(
     _ip_git_grep -lE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' -- '*.sh' ':!tests' \
@@ -267,12 +271,28 @@ else
               head = "^if read -r " id " 2>/dev/null < " tty "; then$"
               neg = "^if ! read -r " id " 2>/dev/null < " tty "; then$"
             }
-            function stderr_prompt(   i, l) {
-              for (i = 1; i <= 6; i++) {
+            function to_stderr(l) { return l ~ /(^|[^0-9&])1?>&2$/ }
+            # A stdout line that ends with a newline is a finished line, not a prompt.
+            function ends_line(l,   fmt) {
+              if (l ~ /(^|[;[:space:]])echo[[:space:]]+-[A-Za-z]*n/) return 0
+              if (l ~ /(^|[;[:space:]])echo[[:space:]]/) return 1
+              if (!match(l, /printf[[:space:]]+"[^"]*"/)) return 0
+              fmt = substr(l, RSTART, RLENGTH)
+              return fmt ~ /\\n"$/
+            }
+            function stderr_prompt(   i, l, seen) {
+              seen = 0
+              for (i = 1; i <= 8; i++) {
                 l = prev[i]
-                if (l ~ /(^|[;[:space:]])(printf|echo)[[:space:]]/) return (l ~ />&2$/)
+                if (l == "" || l ~ /^(local[[:space:]]|[A-Za-z_][A-Za-z0-9_]*=|fi$|else$|then$|do$|done$|while[[:space:]]|if[[:space:]]|elif[[:space:]])/) continue
+                if (l ~ /(^|[;[:space:]])(printf|echo)[[:space:]]/) {
+                  if (to_stderr(l)) seen = 1
+                  else if (!ends_line(l)) return 0
+                  continue
+                }
+                break
               }
-              return 0
+              return seen
             }
             /^[[:space:]]*#/ { next }
             /(^|[^A-Za-z0-9_])read[[:space:]].*\/dev\/tty/ {
@@ -291,7 +311,7 @@ else
                 print f ":" start
               }
             }
-            { for (i = 6; i > 1; i--) prev[i] = prev[i - 1]; prev[1] = trim($0) }
+            { for (i = 8; i > 1; i--) prev[i] = prev[i - 1]; prev[1] = trim($0) }
             END { print "#checked " checked + 0 }
           ' "$PROJECT_DIR/$_ip_f" || printf '%s: the check could not read this file\n' "$_ip_f"
         done
