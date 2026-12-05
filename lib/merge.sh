@@ -272,6 +272,7 @@ _merge_arrays_3way() {
           true
         else
           reply="k"
+          printf "\n" >&2
         fi
         case "$reply" in
           [Rr]*)
@@ -354,6 +355,7 @@ _prompt_array_conflict() {
       true
     else
       reply="k"
+      printf "\n" >&2
     fi
 
     case "$reply" in
@@ -431,6 +433,7 @@ _prompt_scalar_conflict() {
     true
   else
     reply="k"
+    printf "\n" >&2
   fi
 
   case "$reply" in

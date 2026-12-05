@@ -161,9 +161,12 @@ _SETUP_TMP_FILES+=("$_ip_tty_missing")
 _TTY_INPUT="$_ip_tty_missing/no-such-tty"
 _ip_err="$(mktemp)"
 _SETUP_TMP_FILES+=("$_ip_err")
+# The fallback also ends the prompt line, so the next message does not start
+# right after "? " on the same line.
+_ip_ends_with_newline() { [[ -s "$1" ]] && [[ "$(tail -c 1 "$1" | wc -l | tr -d ' ')" == "1" ]]; }
 
 {
-  test_name="interactive-prompts: _copy_dir_safe falls back to new-only without an open error when the tty cannot be opened"
+  test_name="interactive-prompts: _copy_dir_safe falls back to new-only without an open error and ends the prompt line when the tty cannot be opened"
   _ip_setup_copy_dirs
   _FRESH_SKIPPED_FILES=()
   _rc=0
@@ -172,7 +175,8 @@ _SETUP_TMP_FILES+=("$_ip_err")
     && [[ "$(cat "$_ip_dest/a.md")" == "old-a" ]] \
     && [[ "$(cat "$_ip_dest/sub/b.md")" == "new-b" ]] \
     && ! grep -qF "$_TTY_INPUT" "$_ip_err" \
-    && ! grep -qi 'no such file' "$_ip_err"; then
+    && ! grep -qi 'no such file' "$_ip_err" \
+    && _ip_ends_with_newline "$_ip_err"; then
     pass "$test_name"
   else
     fail "$test_name"
@@ -180,7 +184,7 @@ _SETUP_TMP_FILES+=("$_ip_err")
 }
 
 {
-  test_name="interactive-prompts: _build_claude_md_safe falls back to skip without an open error when the tty cannot be opened"
+  test_name="interactive-prompts: _build_claude_md_safe falls back to skip without an open error and ends the prompt line when the tty cannot be opened"
   CLAUDE_DIR="$(mktemp -d)"
   _SETUP_TMP_FILES+=("$CLAUDE_DIR")
   printf '# My Rules\n\n- my custom user line\n' > "$CLAUDE_DIR/CLAUDE.md"
@@ -194,7 +198,8 @@ _SETUP_TMP_FILES+=("$_ip_err")
     && cmp -s "$_before" "$CLAUDE_DIR/CLAUDE.md" \
     && [[ ${#_FRESH_SKIPPED_FILES[@]} -eq 1 ]] \
     && ! grep -qF "$_TTY_INPUT" "$_ip_err" \
-    && ! grep -qi 'no such file' "$_ip_err"; then
+    && ! grep -qi 'no such file' "$_ip_err" \
+    && _ip_ends_with_newline "$_ip_err"; then
     pass "$test_name"
   else
     fail "$test_name"
@@ -223,6 +228,29 @@ else
   else
     printf '    terminal reads to fix:\n%s\n' "${_ip_bad_reads:-    (no terminal reads found)}" >&2
     fail "interactive-prompts: shipped terminal reads silence the open error"
+  fi
+
+  # Each of those reads must print a newline in its fallback branch (before
+  # the `fi` that closes it), the way lib/plugin-adoption.sh already did.
+  _ip_no_newline="$(
+    git -C "$PROJECT_DIR" grep -lE 'read[[:space:]].*2>/dev/null[[:space:]]+<.*/dev/tty' -- '*.sh' ':!tests' \
+      | while IFS= read -r _ip_f; do
+          awk -v f="$_ip_f" '
+            /^[[:space:]]*#/ { next }
+            /read[[:space:]].*2>\/dev\/null[[:space:]]+<.*\/dev\/tty/ { open = 1; start = FNR; ok = 0 }
+            open {
+              if ($0 ~ /printf "\\n" >&2/) ok = 1
+              if ($0 ~ /(^|[;[:space:]])fi[[:space:]]*$/) { if (!ok) print f ":" start; open = 0 }
+            }
+            END { if (open) print f ":" start " (no closing fi)" }
+          ' "$PROJECT_DIR/$_ip_f"
+        done
+  )"
+  if [[ -n "$_ip_tty_reads" ]] && [[ -z "$_ip_no_newline" ]]; then
+    pass "interactive-prompts: shipped terminal reads end the prompt line when they fall back"
+  else
+    printf '    fallbacks without a newline:\n%s\n' "${_ip_no_newline:-    (no terminal reads found)}" >&2
+    fail "interactive-prompts: shipped terminal reads end the prompt line when they fall back"
   fi
 fi
 
