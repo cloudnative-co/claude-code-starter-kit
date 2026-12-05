@@ -212,7 +212,7 @@ _update_claude_md() {
     printf "\n" >&2
     printf "  %s " "$STR_CLAUDEMD_MIGRATION_PROMPT" >&2
     local reply=""
-    if read -r reply 2>/dev/null < /dev/tty; then true; else reply="s"; fi
+    if read -r reply 2>/dev/null < /dev/tty; then true; else reply="s"; printf "\n" >&2; fi
     case "$reply" in
       [Mm]*)
         # Keep the entire current content as user section
@@ -293,7 +293,7 @@ _update_claude_md() {
   while true; do
     printf "  %s " "$STR_CLAUDEMD_KIT_CONFLICT_PROMPT" >&2
     local choice=""
-    if read -r choice 2>/dev/null < /dev/tty; then true; else choice="k"; fi
+    if read -r choice 2>/dev/null < /dev/tty; then true; else choice="k"; printf "\n" >&2; fi
     case "$choice" in
       [Uu]*)
         _replace_kit_section "$current" "$new_kit_section" || return 2
@@ -344,6 +344,7 @@ _prompt_file_action() {
       true
     else
       choice="s"
+      printf "\n" >&2
     fi
     case "$choice" in
       a|A)
@@ -1717,6 +1718,7 @@ _update_file() {
       true
     else
       choice="s"
+      printf "\n" >&2
     fi
     case "$choice" in
       r|R)

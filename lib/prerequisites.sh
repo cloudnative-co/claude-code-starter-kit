@@ -2432,6 +2432,7 @@ check_prerequisites() {
       true
     else
       _dr_confirm="n"
+      printf "\n" >&2
     fi
     case "$_dr_confirm" in
       [Yy]*)
