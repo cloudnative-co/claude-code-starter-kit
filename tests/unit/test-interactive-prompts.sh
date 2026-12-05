@@ -252,10 +252,12 @@ else
   # where TTY is /dev/tty or "${_TTY_INPUT:-/dev/tty}". The fallback newline
   # goes to stderr, so the prompt must too. Walking back from the read over
   # blank, `local`, assignment and if/else/fi/while lines (up to 8 lines),
-  # every printf/echo met before any other statement must either end in `>&2`
-  # or `1>&2`, or be a stdout line that ends with a newline (so a prompt chosen
-  # by if/else is checked on both branches, and `2>&2` does not count). There
-  # must be at least one stderr printf/echo. Awk
+  # every printf/echo line met before any other statement must be a single
+  # statement (no `;`, `&&`, `||`) and either end in `>&2` or `1>&2`, or be a
+  # finished stdout line (`printf "...\n" ...` or option-less `echo "..."`).
+  # So a prompt chosen by if/else is checked on both branches, `2>&2` does not
+  # count, and `echo -e -n` is a prompt. There must be at least one stderr
+  # printf/echo. Awk
   # also reports how many reads it checked; that must match the grep above.
   _ip_no_newline="$(
     _ip_git_grep -lE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' -- '*.sh' ':!tests' \
@@ -272,13 +274,11 @@ else
               neg = "^if ! read -r " id " 2>/dev/null < " tty "; then$"
             }
             function to_stderr(l) { return l ~ /(^|[^0-9&])1?>&2$/ }
-            # A stdout line that ends with a newline is a finished line, not a prompt.
-            function ends_line(l,   fmt) {
-              if (l ~ /(^|[;[:space:]])echo[[:space:]]+-[A-Za-z]*n/) return 0
-              if (l ~ /(^|[;[:space:]])echo[[:space:]]/) return 1
-              if (!match(l, /printf[[:space:]]+"[^"]*"/)) return 0
-              fmt = substr(l, RSTART, RLENGTH)
-              return fmt ~ /\\n"$/
+            # Only two simple stdout forms count as finished lines rather than a
+            # prompt: printf with a literal format ending in \n, and echo with
+            # no options. Anything else on stdout is treated as a prompt.
+            function ends_line(l) {
+              return l ~ /^printf[[:space:]]+"[^"]*\\n"([[:space:]]|$)/ || l ~ /^echo[[:space:]]+"[^"]*"$/ || l == "echo"
             }
             function stderr_prompt(   i, l, seen) {
               seen = 0
@@ -286,7 +286,10 @@ else
                 l = prev[i]
                 # Any line holding printf/echo is checked, even one that starts
                 # with if/local/an assignment (a one-line if/else prompt).
-                if (l ~ /(^|[;[:space:]])(printf|echo)[[:space:]]/) {
+                if (l ~ /(^|[;[:space:]])(printf|echo)([[:space:]]|$)/) {
+                  # One statement per line: a line that chains commands is
+                  # not interpreted, it fails.
+                  if (l ~ /;|&&|[|][|]/) return 0
                   if (to_stderr(l)) seen = 1
                   else if (!ends_line(l)) return 0
                   continue
