@@ -287,9 +287,10 @@ else
               return f == "lib/plugin-adoption.sh" && l == "printf \"  ${BOLD:-}%s${NC:-}%s\\n\" \"$entry\" \"${desc:+ — $desc}\""
             }
             function stderr_prompt(   i, l, seen) {
-              seen = 0
+              seen = 0; in_if = 0
               for (i = 1; i <= 8; i++) {
                 l = prev[i]
+                c = l; sub(/[[:space:]]+#[^"]*$/, "", c)
                 # Any line holding printf/echo is checked, even one that starts
                 # with if/local/an assignment (a one-line if/else prompt).
                 if (l ~ /(^|[;[:space:]])(printf|echo)([[:space:]]|$)/) {
@@ -300,9 +301,15 @@ else
                   else if (!ends_line(l)) return 0
                   continue
                 }
-                if (l == "" || l ~ /^(local[[:space:]]|[A-Za-z_][A-Za-z0-9_]*=|fi$|else$|then$|do$|done$|while[[:space:]]|if[[:space:]]|elif[[:space:]])/) continue
+                # Inside an if/else (entered at `fi` or `else`), the walk must
+                # reach the `if` header; stopping earlier would leave a branch
+                # unchecked, so it fails. Trailing comments are ignored here.
+                if (c ~ /^(fi|else)$/) { in_if = 1; continue }
+                if (c ~ /^(if|elif)[[:space:]]/) { in_if = 0; continue }
+                if (c == "" || c ~ /^(local[[:space:]]|[A-Za-z_][A-Za-z0-9_]*=|then$|do$|done$|while[[:space:]])/) continue
                 break
               }
+              if (in_if) return 0
               return seen
             }
             /^[[:space:]]*#/ { next }
