@@ -302,7 +302,7 @@ else
             }
             /^[[:space:]]*#/ { next }
             /(^|[^A-Za-z0-9_])read[[:space:]].*\/dev\/tty/ {
-              line = trim($0); start = FNR; checked++
+              line = trim($0); start = FNR; checked++; after_read = 1
               if (!stderr_prompt()) print f ":" start " (prompt not written to stderr just before the read)"
               split(line, w, " "); var = (w[2] == "!") ? w[5] : w[4]
               if (line ~ one) {
@@ -317,6 +317,10 @@ else
                 print f ":" start
               }
             }
+            # After a read block, forget the lines before it: the next read
+            # must have its own prompt, not borrow this one (getline also
+            # skipped the block body, which never reaches prev).
+            after_read { for (i = 1; i <= 8; i++) prev[i] = ""; after_read = 0; next }
             { for (i = 8; i > 1; i--) prev[i] = prev[i - 1]; prev[1] = trim($0) }
             END { print "#checked " checked + 0 }
           ' "$PROJECT_DIR/$_ip_f" || printf '%s: the check could not read this file\n' "$_ip_f"
