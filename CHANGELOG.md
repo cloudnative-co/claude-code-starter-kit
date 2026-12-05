@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.81.3] - 2026-12-05
+
+### Fixed
+- **端末のない環境で質問が既定の答えに進むとき、質問の行が終わらず次の出力が同じ行に続く問題を修正**: 0.81.1 で `/dev/tty` のエラー表示は消えたが、質問文（改行なし）の後に何も出ないまま既定の答えで進むため、`  [Y]es / [N]o ? [  OK] Backed up ...` のように次の出力がつながっていた。`lib/deploy.sh`（4 か所）、`lib/merge.sh`（3 か所）、`lib/update.sh`（4 か所）、`lib/prerequisites.sh`、`setup.sh` の 13 か所で、既定の答えに進む分岐で改行を 1 つ標準エラーに出すようにした（`lib/plugin-adoption.sh` は 0.80.1 から同じ形）。端末から答えを読めた場合の動作は変わらない。`lib/plugin-adoption.sh` の端末確認は、端末のパスを変数に入れない書き方にした（動作は同じ）
+  - **テスト**: `tests/unit/test-interactive-prompts.sh` の 2 件の動作テストで、端末を開けないときに標準エラーが改行で終わることを確かめるようにした。あわせて静的な検査を加えた。出荷するスクリプトで端末から答えを読む `read` は、決まった 3 つの形（1 行、6 行、否定形）のどれかと一致し、既定の答えに進む分岐で改行を出すこと。直前の質問文は標準エラーに出すこと（`>&2` だけのリダイレクト、1 行 1 文、if/else の両分岐）。`/dev/tty` を含むそれ以外の行は許可した 3 行に限ること。git の設定（色付け、`grep.column` など）や `GIT_*_PATHSPECS` に左右されないこと。複数回のレビューで見つかった抜け道（20 通り）は、修正を 1 か所ずつ壊して検査が失敗することを確認した
+  - **検査の限界**: 標準入力から読む `read`（`/dev/tty` を書かないもの）、関数でくるんだ質問文、質問文が `read` から 8 行より前にある場合は対象外。決まった形から外れた書き方は、正しくても検査が失敗する（安全側）
+
 ## [0.81.2] - 2026-12-05
 
 ### Changed
