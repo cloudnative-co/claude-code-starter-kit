@@ -253,11 +253,10 @@ else
   # goes to stderr, so the prompt must too. Walking back from the read over
   # blank, `local`, assignment and if/else/fi/while lines (up to 8 lines),
   # every printf/echo line met before any other statement must be a single
-  # statement (no `;`, `&&`, `||`) and either end in `>&2` or `1>&2`, or be a
-  # finished stdout line (`printf "...\n" ...` or option-less `echo "..."`).
-  # So a prompt chosen by if/else is checked on both branches, `2>&2` does not
-  # count, and `echo -e -n` is a prompt. There must be at least one stderr
-  # printf/echo. Awk
+  # statement (no `;`, `&&`, `||`) ending in `>&2` or `1>&2` (one exact
+  # plugin-list line excepted). So a prompt chosen by if/else is checked on
+  # both branches, `2>&2` does not count, and no stdout line can slip into a
+  # prompt function's captured answer. There must be at least one. Awk
   # also reports how many reads it checked; that must match the grep above.
   _ip_no_newline="$(
     _ip_git_grep -lE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' -- '*.sh' ':!tests' \
@@ -274,11 +273,13 @@ else
               neg = "^if ! read -r " id " 2>/dev/null < " tty "; then$"
             }
             function to_stderr(l) { return l ~ /(^|[^0-9&])1?>&2$/ }
-            # Only two simple stdout forms count as finished lines rather than a
-            # prompt: printf with a literal format ending in \n, and echo with
-            # no options. Anything else on stdout is treated as a prompt.
+            # No stdout output is allowed next to a prompt: some prompt
+            # functions return their answer on stdout (`x="$(_prompt_...)"`),
+            # where a stray line would end up in the value. The one exception
+            # is the plugin list line in lib/plugin-adoption.sh, matched
+            # exactly; its caller does not capture stdout.
             function ends_line(l) {
-              return l ~ /^printf[[:space:]]+"[^"]*\\n"([[:space:]]|$)/ || l ~ /^echo[[:space:]]+"[^"]*"$/ || l == "echo"
+              return f == "lib/plugin-adoption.sh" && l == "printf \"  ${BOLD:-}%s${NC:-}%s\\n\" \"$entry\" \"${desc:+ — $desc}\""
             }
             function stderr_prompt(   i, l, seen) {
               seen = 0
