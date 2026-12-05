@@ -285,6 +285,19 @@ else
     _ip_no_newline="${_ip_no_newline:+$_ip_no_newline
 }checked $_ip_checked of $_ip_read_count terminal reads"
   fi
+  # Both checks only see reads that name /dev/tty on the read line itself. A
+  # read through a variable holding the terminal path would escape them, so
+  # assigning /dev/tty to a variable is reported too. The one existing case
+  # only probes whether the terminal can be opened and never reads a reply.
+  _ip_tty_vars="$(
+    git -C "$PROJECT_DIR" grep -nE '[A-Za-z0-9_]=["'"'"']?([$][{]_TTY_INPUT:-)?/dev/tty' -- '*.sh' ':!tests' \
+      | grep -vE ':[0-9]+:[[:space:]]*#' \
+      | grep -vE '^lib/plugin-adoption[.]sh:[0-9]+:[[:space:]]*local tty="[$][{]_TTY_INPUT:-/dev/tty[}]"$' || true
+  )"
+  if [[ -n "$_ip_tty_vars" ]]; then
+    _ip_no_newline="${_ip_no_newline:+$_ip_no_newline
+}terminal path held in a variable (read it inline instead): $_ip_tty_vars"
+  fi
   if [[ -n "$_ip_tty_reads" ]] && [[ -z "$_ip_no_newline" ]]; then
     pass "interactive-prompts: shipped terminal reads end the prompt line when they fall back"
   else
