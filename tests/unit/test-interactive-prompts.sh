@@ -230,49 +230,48 @@ else
     fail "interactive-prompts: shipped terminal reads silence the open error"
   fi
 
-  # Each of those reads must print a newline in its fallback branch, the way
-  # lib/plugin-adoption.sh already did: in the `else` branch of
-  # `if read ...; then ...; else ...; fi`, or in the `then` branch of the
-  # negated `if ! read ...; then ...; fi`. A newline in the other branch would
-  # leave the fallback line open and add a blank line after real input. A `fi`
-  # followed by a comment or by more code (`fi; case ...`, `fi || return 1`)
-  # still closes the block, and only the text before it counts. A nested `if`
-  # inside the block is reported for a manual look rather than guessed at. Awk
-  # also reports how many reads it checked, and that count must match the
-  # grep above, so an awk that recognises none of them cannot pass silently.
+  # Each of those reads must print a newline when it falls back, the way
+  # lib/plugin-adoption.sh already did. Parsing shell to find "the fallback
+  # branch" kept missing cases (elif, `else` inside a message, a newline after
+  # `return`), so the reads must instead match one of three exact shapes
+  # (leading whitespace aside). Anything else fails, and the fix is to use a
+  # shape below or to extend this list after checking the new shape by hand:
+  #   if read -r V 2>/dev/null < TTY; then true; else V="x"; printf "\n" >&2; fi
+  #   if read -r V 2>/dev/null < TTY; then / true / else / V="x" / printf "\n" >&2 / fi
+  #   if ! read -r V 2>/dev/null < TTY; then / printf "\n" >&2 / return N / fi
+  # where TTY is /dev/tty or "${_TTY_INPUT:-/dev/tty}". Awk also reports how
+  # many reads it checked; that must match the grep above.
   _ip_no_newline="$(
-    git -C "$PROJECT_DIR" grep -lE 'read[[:space:]].*2>/dev/null[[:space:]]+<.*/dev/tty' -- '*.sh' ':!tests' \
+    git -C "$PROJECT_DIR" grep -lE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' -- '*.sh' ':!tests' \
       | while IFS= read -r _ip_f; do
           awk -v f="$_ip_f" '
-            function has_nl(s) { return s ~ /printf "\\n" >&2/ }
+            function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+            function next_line(   l) { if ((getline l) > 0) return trim(l); return "<EOF>" }
+            BEGIN {
+              tty = "(/dev/tty|\"[$][{]_TTY_INPUT:-/dev/tty[}]\")"
+              id = "[A-Za-z_][A-Za-z0-9_]*"
+              nl = "printf \"\\\\n\" >&2"
+              one = "^if read -r " id " 2>/dev/null < " tty "; then true; else " id "=\"[A-Za-z]\"; " nl "; fi$"
+              head = "^if read -r " id " 2>/dev/null < " tty "; then$"
+              neg = "^if ! read -r " id " 2>/dev/null < " tty "; then$"
+            }
             /^[[:space:]]*#/ { next }
-            !open && /read[[:space:]].*2>\/dev\/null[[:space:]]+<.*\/dev\/tty/ {
-              open = 1; start = FNR; in_else = 0; then_nl = 0; else_nl = 0
-              neg = ($0 ~ /![[:space:]]+read[[:space:]]/)
-              line = $0
-              if (!sub(/^.*\/dev\/tty[^;]*;[[:space:]]*then/, "", line)) { print f ":" start " (no then)"; open = 0; next }
-            }
-            open {
-              if (FNR != start) line = $0
-              sub(/[[:space:]]+#.*$/, "", line)
-              closed = 0
-              if (match(line, /(^|[;[:space:]])fi([;|&)[:space:]]|$)/)) { line = substr(line, 1, RSTART); closed = 1 }
-              if (line ~ /(^|[;[:space:]])if[[:space:]]/) { print f ":" start " (nested if: check by hand)"; checked++; open = 0; next }
-              if (!in_else && match(line, /(^|[;[:space:]])else([;[:space:]]|$)/)) {
-                if (has_nl(substr(line, 1, RSTART))) then_nl = 1
-                if (has_nl(substr(line, RSTART + RLENGTH))) else_nl = 1
-                in_else = 1
-              } else if (has_nl(line)) {
-                if (in_else) else_nl = 1; else then_nl = 1
-              }
-              if (closed) {
-                good = neg ? (then_nl && !else_nl) : (else_nl && !then_nl)
-                if (!good) print f ":" start
-                checked++
-                open = 0
+            /(^|[^A-Za-z0-9_])read[[:space:]].*\/dev\/tty/ {
+              line = trim($0); start = FNR; checked++
+              split(line, w, " "); var = (w[2] == "!") ? w[5] : w[4]
+              if (line ~ one) {
+                if (index(line, "else " var "=\"") == 0) print f ":" start
+              } else if (line ~ head) {
+                l1 = next_line(); l2 = next_line(); l3 = next_line(); l4 = next_line(); l5 = next_line()
+                if (!(l1 == "true" && l2 == "else" && l3 ~ ("^" var "=\"[A-Za-z]\"$") && l4 ~ ("^" nl "$") && l5 == "fi")) print f ":" start
+              } else if (line ~ neg) {
+                l1 = next_line(); l2 = next_line(); l3 = next_line()
+                if (!(l1 ~ ("^" nl "$") && l2 ~ /^return [0-9]+$/ && l3 == "fi")) print f ":" start
+              } else {
+                print f ":" start
               }
             }
-            END { if (open) print f ":" start " (no closing fi)"; print "#checked " checked + 0 }
+            END { print "#checked " checked + 0 }
           ' "$PROJECT_DIR/$_ip_f"
         done
   )"
