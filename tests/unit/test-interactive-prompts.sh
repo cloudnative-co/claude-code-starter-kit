@@ -209,9 +209,11 @@ _TTY_INPUT="$_ip_tty_saved"
 
 # git grep with its output pinned, so a developer's git config
 # (color.ui/color.grep=always, grep.column, grep.lineNumber, grep.fullName)
-# cannot change the "file:line:text" lines the checks below parse.
+# cannot change the "file:line:text" lines the checks below parse, and the
+# GIT_*_PATHSPECS variables cannot change which files '*.sh' selects.
 _ip_git_grep() {
-  git -C "$PROJECT_DIR" -c color.ui=never -c color.grep=never -c grep.column=false \
+  env -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_LITERAL_PATHSPECS -u GIT_ICASE_PATHSPECS \
+    git -C "$PROJECT_DIR" -c color.ui=never -c color.grep=never -c grep.column=false \
     -c grep.lineNumber=false -c grep.fullName=false grep "$@"
 }
 
@@ -294,15 +296,22 @@ else
 }checked $_ip_checked of $_ip_read_count terminal reads"
   fi
   # Both checks only see reads that name /dev/tty on the read line itself. A
-  # read through a variable holding the terminal path would escape them, so
-  # assigning /dev/tty to a variable is reported too, with no exceptions.
-  _ip_tty_vars="$(
-    _ip_git_grep -nE '[A-Za-z0-9_]=["'"'"']?([$][{]_TTY_INPUT:-)?/dev/tty' -- '*.sh' ':!tests' \
-      | grep -vE ':[0-9]+:[[:space:]]*#' || true
+  # read through a variable holding the terminal path (in any spelling:
+  # `t=/dev/tty`, `${X-/dev/tty}`, `${X:=/dev/tty}`, ...) would escape them.
+  # So every other line that mentions /dev/tty must be one of these, none of
+  # which reads a reply: the interactive installer handing the terminal to
+  # setup.sh, and the plugin-adoption probe that only tests the terminal.
+  _ip_tty_other="$(
+    _ip_git_grep -nE '/dev/tty' -- '*.sh' ':!tests' \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
+      | grep -vE '^[^:]+:[0-9]+:.*(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' \
+      | grep -vE '^install[.]sh:[0-9]+:[[:space:]]*exec bash "[$]INSTALL_DIR/setup[.]sh" [$][{]_setup_args\[@\][+]"[$][{]_setup_args\[@\][}]"[}] </dev/tty$' \
+      | grep -vE '^lib/plugin-adoption[.]sh:[0-9]+:[[:space:]]*\[\[ -r "[$][{]_TTY_INPUT:-/dev/tty[}]" \]\] [|][|] return 1$' \
+      | grep -vE '^lib/plugin-adoption[.]sh:[0-9]+:[[:space:]]*\( : < "[$][{]_TTY_INPUT:-/dev/tty[}]" \) 2>/dev/null$' || true
   )"
-  if [[ -n "$_ip_tty_vars" ]]; then
+  if [[ -n "$_ip_tty_other" ]]; then
     _ip_no_newline="${_ip_no_newline:+$_ip_no_newline
-}terminal path held in a variable (read it inline instead): $_ip_tty_vars"
+}other uses of /dev/tty (read the reply inline in one of the shapes above): $_ip_tty_other"
   fi
   if [[ -n "$_ip_tty_reads" ]] && [[ -z "$_ip_no_newline" ]]; then
     pass "interactive-prompts: shipped terminal reads end the prompt line when they fall back"
