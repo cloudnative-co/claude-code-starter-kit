@@ -207,6 +207,14 @@ _ip_ends_with_newline() { [[ -s "$1" ]] && [[ "$(tail -c 1 "$1" | wc -l | tr -d 
 }
 _TTY_INPUT="$_ip_tty_saved"
 
+# git grep with its output pinned, so a developer's git config
+# (color.ui/color.grep=always, grep.column, grep.lineNumber, grep.fullName)
+# cannot change the "file:line:text" lines the checks below parse.
+_ip_git_grep() {
+  git -C "$PROJECT_DIR" -c color.ui=never -c color.grep=never -c grep.column=false \
+    -c grep.lineNumber=false -c grep.fullName=false grep "$@"
+}
+
 # Every shipped prompt read from the terminal must redirect stderr before
 # opening it, so the fallback stays silent. A read whose terminal redirect
 # comes first, or that has no stderr redirect at all, is reported.
@@ -214,7 +222,7 @@ if ! git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree &>/dev/null; then
   skip "interactive-prompts: shipped terminal reads silence the open error" "needs a git checkout"
 else
   _ip_tty_reads="$(
-    git -C "$PROJECT_DIR" grep -nE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' \
+    _ip_git_grep -nE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' \
       -- '*.sh' ':!tests' \
       | grep -vE ':[0-9]+:[[:space:]]*#' || true
   )"
@@ -242,7 +250,7 @@ else
   # where TTY is /dev/tty or "${_TTY_INPUT:-/dev/tty}". Awk also reports how
   # many reads it checked; that must match the grep above.
   _ip_no_newline="$(
-    git -C "$PROJECT_DIR" grep -lE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' -- '*.sh' ':!tests' \
+    _ip_git_grep -lE '(^|[^A-Za-z0-9_])read[[:space:]].*/dev/tty' -- '*.sh' ':!tests' \
       | while IFS= read -r _ip_f; do
           awk -v f="$_ip_f" '
             function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
@@ -272,9 +280,9 @@ else
               }
             }
             END { print "#checked " checked + 0 }
-          ' "$PROJECT_DIR/$_ip_f"
+          ' "$PROJECT_DIR/$_ip_f" || printf '%s: the check could not read this file\n' "$_ip_f"
         done
-  )"
+  )" || true
   _ip_checked=0
   while IFS= read -r _ip_n; do
     _ip_checked=$((_ip_checked + ${_ip_n#\#checked }))
@@ -287,12 +295,10 @@ else
   fi
   # Both checks only see reads that name /dev/tty on the read line itself. A
   # read through a variable holding the terminal path would escape them, so
-  # assigning /dev/tty to a variable is reported too. The one existing case
-  # only probes whether the terminal can be opened and never reads a reply.
+  # assigning /dev/tty to a variable is reported too, with no exceptions.
   _ip_tty_vars="$(
-    git -C "$PROJECT_DIR" grep -nE '[A-Za-z0-9_]=["'"'"']?([$][{]_TTY_INPUT:-)?/dev/tty' -- '*.sh' ':!tests' \
-      | grep -vE ':[0-9]+:[[:space:]]*#' \
-      | grep -vE '^lib/plugin-adoption[.]sh:[0-9]+:[[:space:]]*local tty="[$][{]_TTY_INPUT:-/dev/tty[}]"$' || true
+    _ip_git_grep -nE '[A-Za-z0-9_]=["'"'"']?([$][{]_TTY_INPUT:-)?/dev/tty' -- '*.sh' ':!tests' \
+      | grep -vE ':[0-9]+:[[:space:]]*#' || true
   )"
   if [[ -n "$_ip_tty_vars" ]]; then
     _ip_no_newline="${_ip_no_newline:+$_ip_no_newline
@@ -307,6 +313,7 @@ else
 fi
 
 # Reset shared-process state so later test files see defaults
+unset -f _ip_git_grep
 unset _TTY_INPUT
 unset _MERGE_INTERACTIVE
 _FRESH_SKIPPED_FILES=()

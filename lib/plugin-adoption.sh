@@ -400,9 +400,8 @@ _detect_and_offer_new_plugins() {
 # failed redirection on a special builtin is fatal to a POSIX-mode shell.
 # ---------------------------------------------------------------------------
 _plugin_adoption_tty_usable() {
-  local tty="${_TTY_INPUT:-/dev/tty}"
-  [[ -r "$tty" ]] || return 1
-  ( : < "$tty" ) 2>/dev/null
+  [[ -r "${_TTY_INPUT:-/dev/tty}" ]] || return 1
+  ( : < "${_TTY_INPUT:-/dev/tty}" ) 2>/dev/null
 }
 
 # ---------------------------------------------------------------------------
