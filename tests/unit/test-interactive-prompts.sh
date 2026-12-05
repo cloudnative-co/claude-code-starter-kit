@@ -284,12 +284,14 @@ else
               seen = 0
               for (i = 1; i <= 8; i++) {
                 l = prev[i]
-                if (l == "" || l ~ /^(local[[:space:]]|[A-Za-z_][A-Za-z0-9_]*=|fi$|else$|then$|do$|done$|while[[:space:]]|if[[:space:]]|elif[[:space:]])/) continue
+                # Any line holding printf/echo is checked, even one that starts
+                # with if/local/an assignment (a one-line if/else prompt).
                 if (l ~ /(^|[;[:space:]])(printf|echo)[[:space:]]/) {
                   if (to_stderr(l)) seen = 1
                   else if (!ends_line(l)) return 0
                   continue
                 }
+                if (l == "" || l ~ /^(local[[:space:]]|[A-Za-z_][A-Za-z0-9_]*=|fi$|else$|then$|do$|done$|while[[:space:]]|if[[:space:]]|elif[[:space:]])/) continue
                 break
               }
               return seen
