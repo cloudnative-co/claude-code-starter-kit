@@ -296,7 +296,7 @@ After restarting your terminal, start `claude` in your project directory. The in
 /tdd             # Test-driven development flow
 /build-fix       # Fix build errors
 /e2e             # End-to-end testing
-/verify          # Final verification
+/verify          # Final checks; reports the commands run, unverified checks with reasons, and residual risk
 /checkpoint      # Record current work as a checkpoint
 /refactor-clean  # Find and clean up unused code
 /update-docs     # Update documentation to latest state
