@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.81.2] - 2026-12-05
+
+### Changed
+- **README（日本語版・英語版）の `/verify` の説明を、0.80.0 の動作に合わせた**: 0.80.0 で `/verify` は、実行したコマンド、確認できなかった項目とその理由、残るリスクを必ず報告するようになったが、README の説明は「最終チェック（テスト、型チェック等）」「Final verification」のままだった。この報告内容を説明に加えた。ドキュメントだけの変更で、配布ファイルの動作は変わらない
+
 ## [0.81.1] - 2026-12-05
 
 ### Fixed
