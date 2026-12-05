@@ -234,8 +234,12 @@ else
   # lib/plugin-adoption.sh already did: in the `else` branch of
   # `if read ...; then ...; else ...; fi`, or in the `then` branch of the
   # negated `if ! read ...; then ...; fi`. A newline in the other branch would
-  # leave the fallback line open and add a blank line after real input. Text
-  # after a closing `fi` (a comment) still closes the block.
+  # leave the fallback line open and add a blank line after real input. A `fi`
+  # followed by a comment or by more code (`fi; case ...`, `fi || return 1`)
+  # still closes the block, and only the text before it counts. A nested `if`
+  # inside the block is reported for a manual look rather than guessed at. Awk
+  # also reports how many reads it checked, and that count must match the
+  # grep above, so an awk that recognises none of them cannot pass silently.
   _ip_no_newline="$(
     git -C "$PROJECT_DIR" grep -lE 'read[[:space:]].*2>/dev/null[[:space:]]+<.*/dev/tty' -- '*.sh' ':!tests' \
       | while IFS= read -r _ip_f; do
@@ -252,7 +256,8 @@ else
               if (FNR != start) line = $0
               sub(/[[:space:]]+#.*$/, "", line)
               closed = 0
-              if (match(line, /(^|[;[:space:]])fi[[:space:]]*$/)) { line = substr(line, 1, RSTART); closed = 1 }
+              if (match(line, /(^|[;[:space:]])fi([;|&)[:space:]]|$)/)) { line = substr(line, 1, RSTART); closed = 1 }
+              if (line ~ /(^|[;[:space:]])if[[:space:]]/) { print f ":" start " (nested if: check by hand)"; checked++; open = 0; next }
               if (!in_else && match(line, /(^|[;[:space:]])else([;[:space:]]|$)/)) {
                 if (has_nl(substr(line, 1, RSTART))) then_nl = 1
                 if (has_nl(substr(line, RSTART + RLENGTH))) else_nl = 1
@@ -263,13 +268,24 @@ else
               if (closed) {
                 good = neg ? (then_nl && !else_nl) : (else_nl && !then_nl)
                 if (!good) print f ":" start
+                checked++
                 open = 0
               }
             }
-            END { if (open) print f ":" start " (no closing fi)" }
+            END { if (open) print f ":" start " (no closing fi)"; print "#checked " checked + 0 }
           ' "$PROJECT_DIR/$_ip_f"
         done
   )"
+  _ip_checked=0
+  while IFS= read -r _ip_n; do
+    _ip_checked=$((_ip_checked + ${_ip_n#\#checked }))
+  done < <(printf '%s\n' "$_ip_no_newline" | grep '^#checked ' || true)
+  _ip_no_newline="$(printf '%s\n' "$_ip_no_newline" | grep -v '^#checked ' | grep -v '^$' || true)"
+  _ip_read_count="$(printf '%s\n' "$_ip_tty_reads" | grep -c . || true)"
+  if [[ "$_ip_checked" -ne "$_ip_read_count" ]]; then
+    _ip_no_newline="${_ip_no_newline:+$_ip_no_newline
+}checked $_ip_checked of $_ip_read_count terminal reads"
+  fi
   if [[ -n "$_ip_tty_reads" ]] && [[ -z "$_ip_no_newline" ]]; then
     pass "interactive-prompts: shipped terminal reads end the prompt line when they fall back"
   else
