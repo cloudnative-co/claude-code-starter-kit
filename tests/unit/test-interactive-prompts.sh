@@ -230,17 +230,41 @@ else
     fail "interactive-prompts: shipped terminal reads silence the open error"
   fi
 
-  # Each of those reads must print a newline in its fallback branch (before
-  # the `fi` that closes it), the way lib/plugin-adoption.sh already did.
+  # Each of those reads must print a newline in its fallback branch, the way
+  # lib/plugin-adoption.sh already did: in the `else` branch of
+  # `if read ...; then ...; else ...; fi`, or in the `then` branch of the
+  # negated `if ! read ...; then ...; fi`. A newline in the other branch would
+  # leave the fallback line open and add a blank line after real input. Text
+  # after a closing `fi` (a comment) still closes the block.
   _ip_no_newline="$(
     git -C "$PROJECT_DIR" grep -lE 'read[[:space:]].*2>/dev/null[[:space:]]+<.*/dev/tty' -- '*.sh' ':!tests' \
       | while IFS= read -r _ip_f; do
           awk -v f="$_ip_f" '
+            function has_nl(s) { return s ~ /printf "\\n" >&2/ }
             /^[[:space:]]*#/ { next }
-            /read[[:space:]].*2>\/dev\/null[[:space:]]+<.*\/dev\/tty/ { open = 1; start = FNR; ok = 0 }
+            !open && /read[[:space:]].*2>\/dev\/null[[:space:]]+<.*\/dev\/tty/ {
+              open = 1; start = FNR; in_else = 0; then_nl = 0; else_nl = 0
+              neg = ($0 ~ /![[:space:]]+read[[:space:]]/)
+              line = $0
+              if (!sub(/^.*\/dev\/tty[^;]*;[[:space:]]*then/, "", line)) { print f ":" start " (no then)"; open = 0; next }
+            }
             open {
-              if ($0 ~ /printf "\\n" >&2/) ok = 1
-              if ($0 ~ /(^|[;[:space:]])fi[[:space:]]*$/) { if (!ok) print f ":" start; open = 0 }
+              if (FNR != start) line = $0
+              sub(/[[:space:]]+#.*$/, "", line)
+              closed = 0
+              if (match(line, /(^|[;[:space:]])fi[[:space:]]*$/)) { line = substr(line, 1, RSTART); closed = 1 }
+              if (!in_else && match(line, /(^|[;[:space:]])else([;[:space:]]|$)/)) {
+                if (has_nl(substr(line, 1, RSTART))) then_nl = 1
+                if (has_nl(substr(line, RSTART + RLENGTH))) else_nl = 1
+                in_else = 1
+              } else if (has_nl(line)) {
+                if (in_else) else_nl = 1; else then_nl = 1
+              }
+              if (closed) {
+                good = neg ? (then_nl && !else_nl) : (else_nl && !then_nl)
+                if (!good) print f ":" start
+                open = 0
+              }
             }
             END { if (open) print f ":" start " (no closing fi)" }
           ' "$PROJECT_DIR/$_ip_f"
