@@ -2321,7 +2321,7 @@ if _mdm_is_darwin; then
     "$_mdm_detect_wce/package-lock.json"
 fi
 printf '%s\n' \
-  "{\"arch\":\"$_mdm_detect_wce_arch\",\"lock_sha256\":\"1a6edc4a12015f507b366c8ed758a373540bc5142fd85e010cc82f1588b1ef97\",\"node_version\":\"v24.18.0\",\"npm_version\":\"11.16.0\",\"package_sha256\":\"711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1\",\"registry\":\"https://registry.npmjs.org/\",\"schema_version\":1}" \
+  "{\"arch\":\"$_mdm_detect_wce_arch\",\"lock_sha256\":\"84aca435c5ef7ee78a10379e08ad17c0fa25f1dd585caa20c73866252f02222f\",\"node_version\":\"v24.18.0\",\"npm_version\":\"11.16.0\",\"package_sha256\":\"711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1\",\"registry\":\"https://registry.npmjs.org/\",\"schema_version\":1}" \
   > "$_mdm_detect_wce/.claude-code-starter-kit-wce-runtime.json"
 printf 'runtime\n' > "$_mdm_detect_wce/node_modules/runtime.js"
 for _mdm_detect_wce_dependency in defuddle jsdom pdfjs-dist undici; do
@@ -2381,7 +2381,7 @@ if _mdm_wce_runtime_marker_is_valid "$_mdm_detect_wce" \
   && [[ "$(_mdm_sha256 "$_mdm_detect_wce/package.json")" \
       == 711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1 \
     && "$(_mdm_sha256 "$_mdm_detect_wce/package-lock.json")" \
-      == 1a6edc4a12015f507b366c8ed758a373540bc5142fd85e010cc82f1588b1ef97 ]]; then
+      == 84aca435c5ef7ee78a10379e08ad17c0fa25f1dd585caa20c73866252f02222f ]]; then
   pass "mdm-detect: WCE marker/source hash正常系"
 else
   fail "mdm-detect: valid WCE marker/source hashを拒否"

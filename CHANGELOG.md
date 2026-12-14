@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.81.4] - 2026-12-15
+
+`web-content-extraction` skill の `css-what` 脆弱性を解消（Dependabot alert #64・#65）。
+
+### Security
+- **`css-what` を脆弱性修正版へ更新（Dependabot #64・#65）**: `css-what` は `defuddle` → `linkedom` → `css-select` 経由の推移依存。`linkedom` を 0.18.12 → 0.18.15（`defuddle@0.19.1` の `linkedom@^0.18.12` 範囲内の最新）に上げ、`css-select` 5.2.2 → 7.0.0、`css-what` 6.2.2 → 8.1.0 に更新した（lockfile のみ更新、`package.json` は変更なし）。修正境界は 8.1.0。解消した advisory: GHSA-4x64-245j-54h4（Medium — `stringify()` が名前に含まれる CSS の区切り文字のエスケープを外し、信頼できないセレクタをスタイルシートに出力するアプリでルールの範囲外に影響しうる、CWE-116）、GHSA-9j36-46c5-8qff（Medium — 深くネストしたセレクタの AST を `stringify()` すると呼び出しスタックを使い切り `RangeError` になる、CWE-674）
+  - **本 skill の実行経路には該当しない**: どちらの advisory も `css-what` の `stringify()` が対象だが、`css-select` は（5.2.2 / 7.0.0 とも）`parse()` だけを使い `stringify()` を呼ばない。また本 skill は `defuddle/node` に `jsdom` の DOM を渡すため、`linkedom` の経路自体を通らない（`linkedom` は `defuddle` が HTML 文字列を受け取ったときと `defuddle` の CLI だけで使われる）
+  - **依存の変化**: `linkedom` 0.18.15 は CSS パーサーを `cssom` 0.5.0 から `cssomnom` 0.1.12（GoogleChromeLabs）に替え、`css-select` 7 系は `boolbase` 2.0.0・`nth-check` 3.0.1 と、入れ子の `domhandler` 6 / `domutils` 4 / `dom-serializer` 3 / `domelementtype` 3 / `entities` 9 を使う。追加・更新したパッケージはすべて `registry.npmjs.org` の tarball で、インストールスクリプトを持つものはない（`npm audit signatures` で 70 件すべての署名を確認）。`css-what` 8 系と `css-select` 7 系は ESM のみだが、`linkedom` の CJS ビルドからの `require()` は Node.js 22.12 以降の require(esm) で動き、skill の `engines`（`>=22.19.0`）を満たす環境で問題ない。`css-what` 8.1.0 の `engines` は Node.js 20.19.0 以上
+  - 更新前の lockfile では `npm audit` が `css-what` を報告していたが、0 件になった。skill 自身のテスト（node `--test` 63 件）がローカル（Node.js 26.15.0）で全件通ること、`npm ci` 整合、`scripts/defuddle-file.mjs`（ローカル HTML）と `scripts/defuddle-url.mjs`（example.com）で本文を抽出できること、`linkedom` の経路（`require('linkedom')` でのセレクタ検索と、`defuddle/node` への HTML 文字列入力）が動くことを確認済み（Node.js 22.x / 24.x は CI で確認）。`linkedom` は `update-deps.mjs` の自動更新対象（defuddle / jsdom / pdfjs-dist / undici）に含まれないため、キット同梱の lockfile を手動で更新した
+  - **既存インストールへの取り込み範囲**: v0.79.4 と同じ。fresh install と、`web-content-update` フックが依存を一度も更新していないインストールは、`setup.sh --update` / 自動アップデートで新しい lockfile に置き換わり、Node.js と npm がある環境では続く `npm ci` で `node_modules` も入れ直される。フックが一度でも依存を更新したインストールでは lockfile の `.packages` が runtime 所有として保持されるため、キットの更新では変わらない。その場合は `cd ~/.claude/skills/web-content-extraction && npm update linkedom` で手動更新できる（`package.json` は変わらない）。結果は `npm ls css-what` と `npm audit` で確認できる
+  - **MDM runtime bundle の期待 SHA256 ピンを更新**: `package-lock.json` の更新に伴い、`lib/deploy.sh`・`mdm/detect-mdm.sh`・`mdm/install-mdm.sh`・`docs/mdm/README.md`・関連テストの期待 lock ハッシュを `1a6edc4a…` から `84aca435…` へ更新（`package.json` は不変のため package ハッシュ `711c13b0…` は変わらない）。**MDM 配布環境は新しいバンドルパス（`711c13b0…-84aca435…`）で root-owned runtime bundle を再ビルド・再配布する必要がある**（旧バンドルは検証で拒否される。v0.75.2 / v0.78.1 / v0.78.4 / v0.79.4 と同じ経路）
+
 ## [0.81.3] - 2026-12-05
 
 ### Fixed
