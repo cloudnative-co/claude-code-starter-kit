@@ -3708,7 +3708,7 @@ _mdm_wce_runtime_root() {
   _base="$(_mdm_receipt_trust_base)" || return 1
   _arch="$(_mdm_node_runtime_arch)" || return 1
   printf '%s' \
-    "$_base/ClaudeCodeStarterKit/runtime/web-content-extraction/node-v24.18.0-npm-v11.16.0-darwin-$_arch/143803742d9713b083678bb0965d003e989091b1172523c147d200cbc2d779a1-afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341"
+    "$_base/ClaudeCodeStarterKit/runtime/web-content-extraction/node-v24.18.0-npm-v11.16.0-darwin-$_arch/9e976eb4e98a342756730d6a26972db4b73c589efae5f0335b9b7929f5beedd6-afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341"
 }
 
 _mdm_wce_runtime_marker_is_valid() { # <runtime-root>
@@ -3722,7 +3722,7 @@ import stat
 import sys
 
 path, arch = sys.argv[1:]
-package_digest = "143803742d9713b083678bb0965d003e989091b1172523c147d200cbc2d779a1"
+package_digest = "9e976eb4e98a342756730d6a26972db4b73c589efae5f0335b9b7929f5beedd6"
 lock_digest = "afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341"
 expected = (
     f'{{"arch":"{arch}","lock_sha256":"{lock_digest}",'
@@ -3932,7 +3932,7 @@ _mdm_wce_runtime_tree_is_trusted() { # <runtime-root>
   _mdm_wce_runtime_metadata_is_valid "$_root" || return 1
   _mdm_wce_runtime_marker_is_valid "$_root" || return 1
   [[ "$(_mdm_sha256 "$_root/package.json")" \
-      == 143803742d9713b083678bb0965d003e989091b1172523c147d200cbc2d779a1 \
+      == 9e976eb4e98a342756730d6a26972db4b73c589efae5f0335b9b7929f5beedd6 \
     && "$(_mdm_sha256 "$_root/package-lock.json")" \
       == afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341 ]] \
     || return 1

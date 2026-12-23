@@ -20,6 +20,8 @@
     "undici": "^8.10.0"
   },
   "overrides": {
-    "htmlparser2@^10": "^11.0.0"
+    "linkedom": {
+      "htmlparser2": "^11.0.0"
+    }
   }
 }

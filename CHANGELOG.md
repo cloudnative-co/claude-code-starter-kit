@@ -9,14 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 `web-content-extraction` skill の `domutils` 脆弱性を解消（Dependabot alert #67〜#72）。
 
 ### Security
-- **`domutils` を脆弱性修正版へ更新（Dependabot #67〜#72）**: 脆弱な `domutils` 3.2.2 は `defuddle` → `linkedom` → `htmlparser2` 10.1.0 経由の推移依存。`domutils` 3 系に修正版はなく、`linkedom` は最新の 0.18.15 でも `htmlparser2@^10.1.0` を要求するため、`package.json` の `overrides`（`"htmlparser2@^10": "^11.0.0"`）で `htmlparser2` を 11.0.0 に上げ、lock 内の `domutils` を 4.1.2 だけにした。修正境界は 4.1.0。解消した advisory: GHSA-67qx-9g9r-35qr・GHSA-42h4-gpjh-8xhf（High）、GHSA-qx47-vpjg-465w・GHSA-f3vc-4w2g-4762・GHSA-5pwf-qwq7-cwxj・GHSA-pvqx-4ghw-x6gp（Medium）。いずれも深い入れ子や大量の要素を持つ文書で CPU・メモリ・呼び出しスタックを使い切る問題
+- **`domutils` を脆弱性修正版へ更新（Dependabot #67〜#72）**: 脆弱な `domutils` 3.2.2 は `defuddle` → `linkedom` → `htmlparser2` 10.1.0 経由の推移依存。`domutils` 3 系に修正版はなく、`linkedom` は最新の 0.18.15 でも `htmlparser2@^10.1.0` を要求するため、`package.json` の `overrides`（`linkedom` 配下の `htmlparser2` だけを `^11.0.0` に固定）で `htmlparser2` を 11.0.0 に上げ、lock 内の `domutils` を 4.1.2 だけにした。修正境界は 4.1.0。解消した advisory: GHSA-67qx-9g9r-35qr・GHSA-42h4-gpjh-8xhf（High）、GHSA-qx47-vpjg-465w・GHSA-f3vc-4w2g-4762・GHSA-5pwf-qwq7-cwxj・GHSA-pvqx-4ghw-x6gp（Medium）。いずれも深い入れ子や大量の要素を持つ文書で CPU・メモリ・呼び出しスタックを使い切る問題
   - **本 skill の実行経路には該当しない**: skill は `defuddle/node` に `jsdom` の DOM を渡すため、`linkedom`・`htmlparser2`・`domutils` は読み込まれない（読み込まれるモジュールを記録して確認）。`linkedom` の経路でも `htmlparser2` から使うのは `Parser` だけで、対象の関数は呼ばれない
-  - **`htmlparser2` 11 の破壊的変更**: ESM のみになり、Node.js 20.19.0 以上が必要になった。`linkedom` の CJS ビルドからの `require()` は Node.js 22.12 以降の require(esm) で動き、skill の `engines`（`>=22.19.0`）を満たす環境で問題ない。12 系は HTML の解析規則も変わるため、差の小さい 11 系を選んだ。この `overrides` は `^10` の要求にだけ効くので、`linkedom` が新しい `htmlparser2` を要求するようになれば自然に適用されなくなる
+  - **`htmlparser2` 11 の破壊的変更**: ESM のみになり、Node.js 20.19.0 以上が必要になった。`linkedom` の CJS ビルドからの `require()` は Node.js 22.12 以降の require(esm) で動き、skill の `engines`（`>=22.19.0`）を満たす環境で問題ない。12 系は HTML の解析規則も変わるため、差の小さい 11 系を選んだ。`linkedom` が `htmlparser2` 11 以降を要求する版を出したら、この `overrides` は外す（版の範囲を付けたキー `htmlparser2@^10` なら自動で外れるが、Node.js 22 に同梱される npm 10 では適用されず `npm ci` が失敗するため使わない）
 
 ### Fixed
 - **`overrides` が変わったキット更新で `npm ci` が失敗しないようにした**: `web-content-update` フックが依存を更新したインストールでは lockfile の `.packages` を保持するが、`overrides` の異なる `package.json` と組み合わせると `npm ci` が `EUSAGE` で失敗する。`overrides` がキットと異なるときは、依存の追加・削除と同じく `package.json` と lockfile を組でキットの内容に戻すようにした（`lib/update.sh`）
   - **既存インストールへの取り込み範囲**: このため今回は、フックが依存を更新したことのあるインストールにも `setup.sh --update` / 自動アップデートで修正が届く。直接依存（`defuddle` / `jsdom` / `pdfjs-dist` / `undici`）は一度キット同梱の版に戻り、フックが有効なら次回の実行で最新版に上がる。以後のキット更新では、これまでどおり端末側の版を保持する
-- **MDM runtime bundle の期待 SHA256 ピンを更新**: `package.json` と `package-lock.json` の両方が変わったため、`lib/deploy.sh`・`mdm/detect-mdm.sh`・`mdm/install-mdm.sh`・`docs/mdm/README.md`・関連テストの期待ハッシュを、package は `711c13b0…` から `14380374…`、lock は `60a665b9…` から `afdf5660…` へ更新。**MDM 配布環境は新しいバンドルパス（`14380374…-afdf5660…`）で root-owned runtime bundle を再ビルド・再配布する必要がある**（旧バンドルは検証で拒否される）
+- **MDM runtime bundle の期待 SHA256 ピンを更新**: `package.json` と `package-lock.json` の両方が変わったため、`lib/deploy.sh`・`mdm/detect-mdm.sh`・`mdm/install-mdm.sh`・`docs/mdm/README.md`・関連テストの期待ハッシュを、package は `711c13b0…` から `9e976eb4…`、lock は `60a665b9…` から `afdf5660…` へ更新。**MDM 配布環境は新しいバンドルパス（`9e976eb4…-afdf5660…`）で root-owned runtime bundle を再ビルド・再配布する必要がある**（旧バンドルは検証で拒否される）
 
 ## [0.81.5] - 2026-12-23
 
