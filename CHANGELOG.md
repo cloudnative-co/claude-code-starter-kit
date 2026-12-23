@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.81.5] - 2026-12-23
+
+`web-content-extraction` skill の `parse5` 脆弱性を解消（Dependabot alert #66）。
+
+### Security
+- **`parse5` を脆弱性修正版へ更新（Dependabot #66）**: `parse5` は `jsdom` 経由の推移依存。`jsdom@29.1.1` の `parse5@^8.0.1` 範囲内で 8.0.1 → 8.1.1 に上げ、`parse5` 配下の入れ子 `entities` が 8.0.0 → 9.0.0 になった（lockfile のみ更新、`package.json` は変更なし）。修正境界は 8.1.1。解消した advisory: GHSA-wp8c-jm64-5g84 / CVE-2026-133245（High — 下位サロゲートが 2 つ続く文字列を渡すと `RangeError: Invalid code point 1114112` を投げる、CWE-248）
+  - **本 skill の実行経路に届く**: 取得した本文は UTF-8 として復号するため、不正なバイト列や数値文字参照（`&#xDC00;`）では発生しない。一方 `defuddle` はページ内の JSON-LD（`articleBody` / `text` / `description` など）を `JSON.parse` した値を `innerHTML` で再パースするので、`\udc00\udc00` を含む JSON-LD を置いたページで発生した。影響はそのページの抽出が失敗すること（`success: false`、終了コード 2）に限られる。例外は skill 側で捕捉しており、1 回の実行で 1 ページだけを処理するため、他のページの抽出には影響しない
+  - この入力の回帰テストを `test/extract-smoke.test.mjs` に追加した（8.0.1 では失敗、8.1.1 では成功）
+  - **既存インストールへの取り込み範囲**: fresh install と、`web-content-update` フックが依存を一度も更新していないインストールは、`setup.sh --update` / 自動アップデートで新しい lockfile に置き換わり、Node.js と npm がある環境では続く `npm ci` で `node_modules` も入れ直される。フックが一度でも依存を更新したインストールでは lockfile の `.packages` が runtime 所有として保持されるため、キットの更新では変わらない。その場合も、フックが有効なら `jsdom` を最新版（31.3.0 は `parse5@^8.1.1` を要求）へ更新するときに `parse5` も上がる。すぐに直す場合やフックを無効にしている場合は、`cd ~/.claude/skills/web-content-extraction && npm update parse5` で手動更新できる（`package.json` は変わらない）。結果は `npm ls parse5` で確認できる
+  - **MDM runtime bundle の期待 SHA256 ピンを更新**: `package-lock.json` の更新に伴い、`lib/deploy.sh`・`mdm/detect-mdm.sh`・`mdm/install-mdm.sh`・`docs/mdm/README.md`・関連テストの期待 lock ハッシュを `84aca435…` から `60a665b9…` へ更新（`package.json` は不変のため package ハッシュ `711c13b0…` は変わらない）。**MDM 配布環境は新しいバンドルパス（`711c13b0…-60a665b9…`）で root-owned runtime bundle を再ビルド・再配布する必要がある**（旧バンドルは検証で拒否される。v0.81.4 までの依存更新と同じ経路）
+
 ## [0.81.4] - 2026-12-15
 
 `web-content-extraction` skill の `css-what` 脆弱性を解消（Dependabot alert #64・#65）。
