@@ -18,5 +18,8 @@
     "jsdom": "^29.1.1",
     "pdfjs-dist": "^6.2.108",
     "undici": "^8.10.0"
+  },
+  "overrides": {
+    "htmlparser2@^10": "^11.0.0"
   }
 }

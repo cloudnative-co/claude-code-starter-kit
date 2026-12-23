@@ -436,6 +436,16 @@ _wce_package_dependency_keys_equal() {
   [[ "$left_keys" == "$right_keys" ]]
 }
 
+# npm resolves the lock graph through package.json's `overrides`. The field is
+# kit-owned and absent from package-lock.json, so a preserved runtime lock that
+# was resolved under different overrides makes `npm ci` fail with EUSAGE.
+_wce_package_overrides_equal() { # <left-package.json> <right-package.json>
+  local left="$1" right="$2" left_overrides right_overrides
+  left_overrides="$(jq -cS '.overrides // {}' "$left")" || return 2
+  right_overrides="$(jq -cS '.overrides // {}' "$right")" || return 2
+  [[ "$left_overrides" == "$right_overrides" ]]
+}
+
 _wce_package_root_dependencies() {
   local path="$1"
   case "$(basename "$path")" in
@@ -1504,6 +1514,17 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
         esac
       done
     fi
+  fi
+
+  if [[ "$reset_to_kit" != true ]]; then
+    compare_rc=0
+    _wce_package_overrides_equal \
+      "$current_package" "$newkit_package" || compare_rc=$?
+    case "$compare_rc" in
+      0) ;;
+      1) reset_to_kit=true ;;
+      *) return 2 ;;
+    esac
   fi
 
   if [[ "$current_valid" == true ]] \

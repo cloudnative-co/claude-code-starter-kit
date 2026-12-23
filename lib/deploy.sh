@@ -1421,8 +1421,8 @@ refresh_fresh_wce_snapshot_pair() {
 # - Dry-run: logs the matching activation/install action without executing it.
 # Covers fresh, fresh-with-existing, and update paths (called once after deploy).
 # ---------------------------------------------------------------------------
-_WCE_MDM_PACKAGE_SHA256="711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1"
-_WCE_MDM_LOCK_SHA256="60a665b91ae7fc519a67a35f05b61729434485858ccf0111c139906f4b1020e5"
+_WCE_MDM_PACKAGE_SHA256="143803742d9713b083678bb0965d003e989091b1172523c147d200cbc2d779a1"
+_WCE_MDM_LOCK_SHA256="afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341"
 
 _wce_mdm_trust_base() {
   printf '%s' "/Library/Application Support"

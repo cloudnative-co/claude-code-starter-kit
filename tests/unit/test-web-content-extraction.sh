@@ -655,6 +655,68 @@ else
   fail "web-content-extraction: exact package pair produced a false skip warning"
 fi
 
+# `overrides` changes how npm resolves the lock graph, so a runtime lock resolved
+# under different overrides cannot be paired with the new package.json: `npm ci`
+# would fail with EUSAGE. Reset the pair once, then preserve runtime versions.
+_wce_ovr_root="$_wce_tmp/package-pair-overrides"
+mkdir -p "$_wce_ovr_root/current" "$_wce_ovr_root/snapshot" "$_wce_ovr_root/new"
+for _wce_ovr_dir in current snapshot; do
+  _wce_ovr_version=1.0.0
+  [[ "$_wce_ovr_dir" == snapshot ]] || _wce_ovr_version=9.0.0
+  printf '{"dependencies":{"a":"%s"}}\n' "$_wce_ovr_version" \
+    > "$_wce_ovr_root/$_wce_ovr_dir/package.json"
+  printf '{"lockfileVersion":3,"packages":{"":{"dependencies":{"a":"%s"}},"node_modules/a":{"version":"%s"},"node_modules/b":{"version":"1.0.0"}}}\n' \
+    "$_wce_ovr_version" "$_wce_ovr_version" \
+    > "$_wce_ovr_root/$_wce_ovr_dir/package-lock.json"
+done
+printf '{"dependencies":{"a":"1.0.0"},"overrides":{"b":"^2.0.0"}}\n' \
+  > "$_wce_ovr_root/new/package.json"
+printf '{"lockfileVersion":3,"packages":{"":{"dependencies":{"a":"1.0.0"}},"node_modules/a":{"version":"1.0.0"},"node_modules/b":{"version":"2.0.0"}}}\n' \
+  > "$_wce_ovr_root/new/package-lock.json"
+_wce_ovr_rc=0
+_update_auto_managed_wce_package_pair "$_wce_ovr_root/current" \
+  "$_wce_ovr_root/snapshot" "$_wce_ovr_root/new" >/dev/null 2>&1 \
+  || _wce_ovr_rc=$?
+if [[ "$_wce_ovr_rc" == "0" ]] \
+  && cmp -s "$_wce_ovr_root/current/package.json" \
+    "$_wce_ovr_root/new/package.json" \
+  && cmp -s "$_wce_ovr_root/current/package-lock.json" \
+    "$_wce_ovr_root/new/package-lock.json"; then
+  pass "web-content-extraction: changed overrides reset the runtime package pair"
+else
+  fail "web-content-extraction: a runtime lock survived changed overrides"
+fi
+printf '{"dependencies":{"a":"9.0.0"},"overrides":{"b":"^2.0.0"}}\n' \
+  > "$_wce_ovr_root/current/package.json"
+printf '{"lockfileVersion":3,"packages":{"":{"dependencies":{"a":"9.0.0"}},"node_modules/a":{"version":"9.0.0"},"node_modules/b":{"version":"2.1.0"}}}\n' \
+  > "$_wce_ovr_root/current/package-lock.json"
+_wce_ovr_rc=0
+_update_auto_managed_wce_package_pair "$_wce_ovr_root/current" \
+  "$_wce_ovr_root/snapshot" "$_wce_ovr_root/new" >/dev/null 2>&1 \
+  || _wce_ovr_rc=$?
+if [[ "$_wce_ovr_rc" -le 1 ]] \
+  && [[ "$(jq -r '.dependencies.a' \
+    "$_wce_ovr_root/current/package.json")" == 9.0.0 ]] \
+  && [[ "$(jq -r '.packages["node_modules/b"].version' \
+    "$_wce_ovr_root/current/package-lock.json")" == 2.1.0 ]]; then
+  pass "web-content-extraction: equal overrides keep runtime versions"
+else
+  fail "web-content-extraction: equal overrides discarded runtime versions"
+fi
+
+# Dependabot #67-#72: every domutils in the shipped lock must be 4.1.0 or newer.
+if jq -e '
+    [.packages | to_entries[]
+      | select(.key | test("(^|/)node_modules/domutils$"))
+      | .value.version | split(".") | map(tonumber)]
+    | length > 0 and all(.[]; . >= [4, 1, 0])
+  ' "$PROJECT_DIR/skills/web-content-extraction/package-lock.json" \
+  >/dev/null; then
+  pass "web-content-extraction: shipped lock has no vulnerable domutils"
+else
+  fail "web-content-extraction: shipped lock contains domutils older than 4.1.0"
+fi
+
 # Current may already equal the kit while its baseline is missing or corrupt.
 # Mark that as a managed refresh so phase 5 repairs the kit baseline; otherwise
 # a later runtime version update would be mistaken for baseline corruption and
