@@ -28,6 +28,21 @@ test('HTML extraction (defuddle+jsdom) still works', async () => {
   assert.doesNotMatch(r.content, /FOOTER_JUNK_TOKEN/, 'footer junk should be stripped')
 })
 
+// Regression for GHSA-wp8c-jm64-5g84 (parse5 < 8.1.1): two consecutive low
+// surrogates made parse5 throw "RangeError: Invalid code point 1114112".
+// UTF-8 decoding never yields lone surrogates, but Defuddle re-parses JSON-LD
+// strings through innerHTML, so a pure-ASCII page can carry them as JSON escapes.
+test('JSON-LD with consecutive low surrogates does not abort extraction', async () => {
+  const articleBody = `Schemabodytoken ${'Genuine schema body sentence. '.repeat(20)}`
+  const html = `<!doctype html><html><head><title>Surrogate</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","articleBody":"${articleBody}\\udc00\\udc00 end"}</script>
+</head><body><div><p>short</p></div></body></html>`
+  const r = await extractRecord({ html, url: 'https://example.com/surrogate' })
+  assert.equal(r.error, undefined)
+  assert.equal(r.success, true, 'extraction should succeed')
+  assert.match(r.content, /Schemabodytoken/, 'schema body should be extracted')
+})
+
 // Minimal valid-enough PDF (ASCII only) with the text "Hello PDF Smoke".
 // pdfjs reconstructs the xref, so a hand-written body is sufficient.
 const MIN_PDF = `%PDF-1.4
