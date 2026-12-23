@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Fixed
 - **`overrides` が変わったキット更新で `npm ci` が失敗しないようにした**: `web-content-update` フックが依存を更新したインストールでは lockfile の `.packages` を保持するが、`overrides` の異なる `package.json` と組み合わせると `npm ci` が `EUSAGE` で失敗する。`overrides` がキットと異なるときは、依存の追加・削除と同じく `package.json` と lockfile を組でキットの内容に戻すようにした（`lib/update.sh`）
   - **既存インストールへの取り込み範囲**: このため今回は、フックが依存を更新したことのあるインストールにも `setup.sh --update` / 自動アップデートで修正が届く。直接依存（`defuddle` / `jsdom` / `pdfjs-dist` / `undici`）は一度キット同梱の版に戻り、フックが有効なら次回の実行で最新版に上がる。以後のキット更新では、これまでどおり端末側の版を保持する
+- **中断した依存更新の回復で、キット更新の修正が巻き戻らないようにした**: `web-content-update` フックの依存更新が途中で止まった端末には、更新前の `package.json.bak`・`package-lock.json.bak` と中断の目印（`logs/.update-in-progress`）が残る。この状態でキットを更新すると、次回フックの回復テストが失敗したときに古い `.bak` が復元され、`overrides` が消えて `domutils` 3.2.2 が入り直していた。キットの内容が変わる更新（`setup.sh` の再実行を含む）では、`package.json` と lockfile をキットの内容に戻し、古い控えと目印を同じ lock の中で `logs/superseded-update.<日時>.<英数字>/` に移すようにした（`lib/update.sh`・`lib/deploy.sh`）
+  - `overrides` が変わらない更新（v0.81.5 の `parse5` など）でも同じ巻き戻りが起きるため、あわせて直した。このとき、テスト前に中断した依存の版は引き継がない
+  - 移した控えは手動復旧用に残り、場所を更新時に表示する。キットの内容が変わらないときは、これまでどおりフックが中断前の状態に回復する
+  - 処理はキット側だけで行うため、端末に古いフックが残っていても、フックが無効でも効く
 - **MDM runtime bundle の期待 SHA256 ピンを更新**: `package.json` と `package-lock.json` の両方が変わったため、`lib/deploy.sh`・`mdm/detect-mdm.sh`・`mdm/install-mdm.sh`・`docs/mdm/README.md`・関連テストの期待ハッシュを、package は `711c13b0…` から `9e976eb4…`、lock は `60a665b9…` から `afdf5660…` へ更新。**MDM 配布環境は新しいバンドルパス（`9e976eb4…-afdf5660…`）で root-owned runtime bundle を再ビルド・再配布する必要がある**（旧バンドルは検証で拒否される）
 
 ## [0.81.5] - 2026-12-23

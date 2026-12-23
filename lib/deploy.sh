@@ -1771,7 +1771,8 @@ _wce_run_non_mdm_npm_ci() { # <skill-dir>
     builtin cd "$skill_dir" \
       && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
         >"$skill_dir/logs/install.log" 2>&1
-  )
+  ) || return $?
+  _wce_recovery_clear_after_install "$skill_dir" || true
 }
 
 maybe_install_web_content_deps() {

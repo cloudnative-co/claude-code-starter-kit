@@ -589,6 +589,61 @@ _wce_package_pair_mv() {
   mv -f "$1" "$2"
 }
 
+# Recovery state of an interrupted update-deps.mjs apply phase: the marker
+# makes the next hook run re-test the pair and, on failure, copy the two .bak
+# files over it. The hook compares nothing with the kit, so backups taken
+# before a kit update would undo that update (including `overrides`).
+_WCE_RECOVERY_MARKER_REL="logs/.update-in-progress"
+
+_wce_recovery_pending() { # <skill-dir>
+  local marker="$1/$_WCE_RECOVERY_MARKER_REL"
+  [[ -e "$marker" || -L "$marker" ]]
+}
+
+# Move the recovery state into <archive-dir> (kept for manual recovery). The
+# marker goes first: without it the hook ignores the backups, so a kill between
+# these steps cannot leave a half-removed backup pair that would be restored.
+# The new marker has no backups behind it. Until `npm ci` succeeds it makes the
+# hook re-test node_modules and, on failure, reinstall from the current lock.
+_wce_recovery_retire() { # <skill-dir> <archive-dir>
+  local skill_dir="$1" archive_dir="$2" name
+  local marker="$skill_dir/$_WCE_RECOVERY_MARKER_REL"
+  _wce_package_pair_mv "$marker" "$archive_dir/update-in-progress" || return 1
+  for name in package.json.bak package-lock.json.bak; do
+    [[ -e "$skill_dir/$name" || -L "$skill_dir/$name" ]] || continue
+    _wce_package_pair_mv "$skill_dir/$name" "$archive_dir/$name" || return 1
+  done
+  printf '{"supersededBy":"kit-update"}\n' > "$marker" || return 1
+}
+
+# Undo _wce_recovery_retire from any point. The marker comes back last, and
+# only when both backups are in place.
+_wce_recovery_restore() { # <skill-dir> <archive-dir>
+  local skill_dir="$1" archive_dir="$2" name
+  local marker="$skill_dir/$_WCE_RECOVERY_MARKER_REL"
+  if [[ -e "$archive_dir/update-in-progress" \
+    || -L "$archive_dir/update-in-progress" ]]; then
+    rm -f "$marker" || return 1
+    for name in package.json.bak package-lock.json.bak; do
+      [[ -e "$archive_dir/$name" || -L "$archive_dir/$name" ]] || continue
+      _wce_package_pair_mv "$archive_dir/$name" "$skill_dir/$name" || return 1
+    done
+    _wce_package_pair_mv "$archive_dir/update-in-progress" "$marker" || return 1
+  fi
+  rmdir "$archive_dir"
+}
+
+# After a successful `npm ci` node_modules matches the lock, so a marker with
+# no backups has nothing left to recover. Backups that are still present
+# belong to an interruption the kit did not supersede: keep their marker.
+_wce_recovery_clear_after_install() { # <skill-dir>
+  local skill_dir="$1" name
+  for name in package.json.bak package-lock.json.bak; do
+    [[ ! -e "$skill_dir/$name" && ! -L "$skill_dir/$name" ]] || return 0
+  done
+  rm -f "$skill_dir/$_WCE_RECOVERY_MARKER_REL"
+}
+
 _wce_runtime_update_lock_owner_matches() { # <current-dir> <token> [lock-dir]
   local current_dir="$1" token="$2"
   local lock_dir="${3:-$current_dir/logs/.update.lock}"
@@ -1433,7 +1488,7 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
   local current_valid=false snapshot_valid=false reset_to_kit=false
   local compare_rc=0 package_stage lock_stage package_backup="" lock_backup=""
   local package_had=false lock_had=false txn_rc=0
-  local kit_changed=true
+  local kit_changed=true retire_recovery=false recovery_archive=""
 
   _wce_package_pair_is_valid "$newkit_package" "$newkit_lock" || return 2
 
@@ -1527,7 +1582,26 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
     esac
   fi
 
-  if [[ "$current_valid" == true ]] \
+  # An interrupted dependency update left an untested pair plus backups of the
+  # pair before it. If this run moves to another kit generation (or cannot tell,
+  # because it has no real baseline), neither may outlive it: the backups would
+  # undo the kit update and the untested versions are not runtime-owned yet.
+  # Reset to the kit pair and archive the recovery state in the transaction
+  # below. A current pair that already equals the kit covers installs updated by
+  # a kit without this step. Otherwise the interruption belongs to the current
+  # kit generation, and the hook recovers it as usual.
+  if _wce_recovery_pending "$current_dir"; then
+    if [[ "$reset_to_kit" == true || "$kit_changed" == true \
+      || "${_SNAPSHOT_BOOTSTRAPPED:-false}" == true \
+      || "$snapshot_dir" == "$newkit_dir" ]] \
+      || { cmp -s "$current_package" "$newkit_package" \
+        && cmp -s "$current_lock" "$newkit_lock"; }; then
+      reset_to_kit=true
+      retire_recovery=true
+    fi
+  fi
+
+  if [[ "$retire_recovery" != true && "$current_valid" == true ]] \
     && cmp -s "$current_package" "$newkit_package" \
     && cmp -s "$current_lock" "$newkit_lock"; then
     # A missing/invalid/old baseline still needs phase 5 to snapshot the kit
@@ -1554,7 +1628,7 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
   # versions/lock graph. If that exact desired pair is already installed, it
   # is a true no-op; otherwise metadata drift must be committed even when the
   # kit's dependency key set did not change.
-  if [[ "$current_valid" == true ]] \
+  if [[ "$retire_recovery" != true && "$current_valid" == true ]] \
     && cmp -s "$package_stage" "$current_package" \
     && cmp -s "$lock_stage" "$current_lock"; then
     rm -f "$package_stage" "$lock_stage" || return 2
@@ -1577,6 +1651,12 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
     cp -p "$current_lock" "$lock_backup" \
       || { rm -f "$package_stage" "$lock_stage" "$package_backup" "$lock_backup"; return 2; }
     lock_had=true
+  fi
+  if [[ "$retire_recovery" == true ]]; then
+    recovery_archive="$(mktemp -d \
+      "$current_dir/logs/superseded-update.$(date +%Y%m%d%H%M%S).XXXXXX")" \
+      || { rm -f "$package_stage" "$lock_stage" \
+        ${package_backup:+"$package_backup"} ${lock_backup:+"$lock_backup"}; return 2; }
   fi
 
   (
@@ -1614,6 +1694,10 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
           rm -f "$package_backup" || _rollback_rc=1
           package_backup=""
         fi
+        if [[ -n "$recovery_archive" ]]; then
+          _wce_recovery_restore "$current_dir" "$recovery_archive" \
+            || _rollback_rc=1
+        fi
       else
         rm -f ${package_backup:+"$package_backup"} \
           ${lock_backup:+"$lock_backup"} || _rollback_rc=1
@@ -1633,6 +1717,11 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
     _wce_package_pair_mv "$package_stage" "$current_package" || exit 1
     _wce_lock_replace_started=true
     _wce_package_pair_mv "$lock_stage" "$current_lock" || exit 1
+    # Until the marker moves, the old backups are still a complete way back to
+    # the pair before this transaction. Retire them only after both renames.
+    if [[ "$retire_recovery" == true ]]; then
+      _wce_recovery_retire "$current_dir" "$recovery_archive" || exit 1
+    fi
     _wce_pair_committed=true
   ) || txn_rc=$?
   case "$txn_rc" in
@@ -1640,6 +1729,9 @@ _update_auto_managed_wce_package_pair_locked() { # <current-dir> <snapshot-dir> 
     129|130|143) return "$txn_rc" ;;
     *) return 2 ;;
   esac
+  if [[ "$retire_recovery" == true && "${DRY_RUN:-false}" != true ]]; then
+    info "${STR_WCE_RECOVERY_SUPERSEDED:-An interrupted web-content-extraction dependency update was replaced by the kit versions. Its previous package files were kept at:} $recovery_archive"
+  fi
   return 0
 }
 
