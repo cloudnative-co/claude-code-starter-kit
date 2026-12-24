@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.81.7] - 2026-12-24
+
+### Fixed
+- **`web-content-extraction` の依存が壊れても、自動更新フックが「正常」と記録し続ける問題を修正**: `web-content-update` フック（`scripts/update-deps.mjs`）で `npm install` が失敗し、続くロールバックの `npm ci` も失敗すると、`node_modules` の各パッケージから `package.json` などが欠けたまま残った。フックはこのとき中断の目印（`logs/.update-in-progress`）を消し、控えも消えているため、以後の実行は 4 つの対象すべてを `not installed, skipping` と読み飛ばし、`done: all dependencies up-to-date`・`run outcome: ok` と記録して 24 時間のスロットルを設定していた。この状態は自動では直らず、URL 抽出は `ERR_MODULE_NOT_FOUND` で失敗し続けた（報告された環境では 8 日間）
+  - **欠損・破損を検知して入れ直す**: 最新版チェックの前に `node_modules` を `package-lock.json` と照合する。lock が要求するパッケージ（optional / dev / peer を除く）と更新対象（`defuddle` / `jsdom` / `pdfjs-dist` / `undici`）の `package.json` が無い・読めない・版が違う場合は、lock を取得して `npm ci --ignore-scripts` で今の lockfile から入れ直し、`npm test` で確認する。この修正より前に壊れたインストールも、フックが有効なら次のチェック（最長 24 時間後。すぐに直すなら `cd ~/.claude/skills/web-content-extraction && npm run update:deps`）で復旧する
+  - **復旧できなかった実行を `ok` と記録しない**: 入れ直しやその後のテストに失敗した実行は `run outcome: failed` と記録し、次の試行は 1 時間後になる。対象が入っていない状態を「最新」と数えることもやめた
+  - **ロールバックの失敗後も次回に復旧する**: ロールバックや復旧の `npm ci` が失敗したときは目印を消さずに残し、1 時間後以降の起動で lockfile から入れ直す。この目印には再試行の時刻を持たせたので、失敗が続いても起動のたびに `npm ci` を繰り返すことはない
+  - **npm がシグナルで止められたときは、その場でロールバックしない**: `npm install` / `npm test` がシグナルで止まった場合（セッション終了などでフックごと止められたとき）は、控えと目印を残して終了し、次回起動時に再テストする。止められている最中に `npm ci` を始めると、`node_modules` を削除している途中で止まるため
+  - **npm の失敗理由をログに残す**: `logs/update.log` に、終了コード・シグナル・タイムアウトなどのエラーコードと、stderr の先頭（`npm error` の行を最大 8 行・1000 文字）を 1 行で記録する。URL に埋め込まれた認証情報、`_authToken` / `_auth` / `password` / `token` などの値、`Authorization` ヘッダー、npm・GitHub のトークンは `[REDACTED]` に置き換える。最新版チェック（`npm view`）の失敗も同じ形で残す
+  - **変わらないもの**: MDM 管理下では依存を変更しない。lock による排他（最新版チェックと照合の間は保持しない、既存 lock を奪取しない）、24 時間のスロットル、`--ignore-scripts`、テスト失敗時のロールバックはこれまでどおり
+  - **原因について**: 報告された環境のログでは、失敗した `npm install`（約 58 秒）と `npm ci`（約 1 秒）のどちらにも npm のエラー出力がなかった。npm はエラーで終了するとき理由を stderr に出すため、シグナルで止められた可能性があるが、当時のログには終了コードもシグナルも残っておらず確定できない。今回の変更で次からは記録される
+  - **検知の限界**: 照合するのは各パッケージの `package.json` の有無と版だけで、パッケージ内のほかのファイルだけが欠けた状態は検出しない（その状態は URL 抽出時のエラーで分かる。`npm ci` で直る）。スロットル期間中は照合しない
+  - **テスト**: `test/update-deps-run.test.mjs` に、報告された事故の再現（install 失敗 → ロールバック失敗 → 待機 → 復旧）、目印のない破損状態からの復旧、復旧の失敗（`npm ci` 失敗・テスト失敗・入れ直し後も欠損）、lock 保持中の動作、シグナルによる中断、照合の判定、ログの要約と秘匿を追加した（npm は偽物に差し替え、registry には接続しない）。修正前のスクリプトでは追加した動作テストが失敗する。`test/update-deps-lock.test.mjs` の 2 件は、依存が何も入っていない状態で実行が成功することを前提にしていたため、依存が入っている状態で動かすようにした
+
 ## [0.81.6] - 2026-12-24
 
 `web-content-extraction` skill の `domutils` 脆弱性を解消（Dependabot alert #67〜#72）。

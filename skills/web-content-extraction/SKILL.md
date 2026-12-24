@@ -104,7 +104,7 @@ cd ~/.claude/skills/web-content-extraction && ./scripts/run-node.sh --test
 
 ## 自動アップデート
 
-`web-content-update` feature が有効な場合のみ、SessionStart フックで依存（defuddle/jsdom/pdfjs-dist/undici）の更新を確認する。`npm test` 通過時のみ採用、失敗時は自動ロールバックする。手動実行は `npm run update:deps`。詳細は README 参照。
+`web-content-update` feature が有効な場合のみ、SessionStart フックで依存（defuddle/jsdom/pdfjs-dist/undici）の更新を確認する。`npm test` 通過時のみ採用、失敗時は自動ロールバックする。依存が欠損・破損していれば lockfile から入れ直す。手動実行は `npm run update:deps`。詳細は README 参照。
 
 ## Unsupported or Caution Cases
 

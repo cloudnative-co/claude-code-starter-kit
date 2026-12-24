@@ -398,17 +398,28 @@ function copyUpdaterFixture(root) {
   mkdirSync(scripts, { recursive: true })
   const updater = join(scripts, 'update-deps.mjs')
   copyFileSync(fileURLToPath(updaterUrl), updater)
-  return { skill: join(root, 'skill'), updater }
+  const skill = join(root, 'skill')
+  // Installed dependencies, so the run reaches the registry check instead of
+  // reinstalling them. PATH holds no npm: every `npm view` fails at once and
+  // the run never leaves this machine.
+  for (const pkg of ['defuddle', 'jsdom', 'pdfjs-dist', 'undici']) {
+    mkdirSync(join(skill, 'node_modules', pkg), { recursive: true })
+    writeFileSync(join(skill, 'node_modules', pkg, 'package.json'), '{"version":"1.0.0"}\n')
+  }
+  const emptyBin = join(root, 'empty-bin')
+  mkdirSync(emptyBin)
+  return { skill, updater, env: { ...process.env, PATH: emptyBin } }
 }
 
 test('stamp failure preserves the run result and still releases the lock', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'wce-update-stamp-failure-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const { skill, updater } = copyUpdaterFixture(root)
+  const { skill, updater, env } = copyUpdaterFixture(root)
   mkdirSync(join(skill, 'logs', '.last-update-check'), { recursive: true })
 
   const result = spawnSync(process.execPath, [updater, '--force'], {
     encoding: 'utf8',
+    env,
     timeout: 10000,
   })
   assert.equal(result.status, 0, result.stderr)
@@ -422,12 +433,13 @@ test('a symlinked updater entrypoint still executes main', {
 }, (t) => {
   const root = mkdtempSync(join(tmpdir(), 'wce-update-symlink-main-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const { skill, updater } = copyUpdaterFixture(root)
+  const { skill, updater, env } = copyUpdaterFixture(root)
   const entrypoint = join(root, 'update-deps-link.mjs')
   symlinkSync(updater, entrypoint)
 
   const result = spawnSync(process.execPath, [entrypoint, '--force'], {
     encoding: 'utf8',
+    env,
     timeout: 10000,
   })
   assert.equal(result.status, 0, result.stderr)

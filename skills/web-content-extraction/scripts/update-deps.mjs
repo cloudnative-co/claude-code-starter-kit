@@ -13,7 +13,13 @@
 //     (`npm view`) runs without it, so a run killed while checking leaves no
 //     lock behind.
 //   - package.json + package-lock.json are backed up and restored on test fail.
+//   - Missing or damaged dependencies are reinstalled from the current
+//     package-lock.json (`npm ci --ignore-scripts`) under the lock and verified
+//     by the test suite. A run that could not restore them is never recorded as
+//     ok: its marker stays, and the next attempt is due after the 1h backoff.
 //   - All output is appended to logs/update.log; never writes to stdout JSON.
+//     npm failures are logged with exit status, signal and a redacted excerpt
+//     of stderr.
 //
 // "Latest release" = npm `latest` dist-tag (`npm view <pkg> version`), which is
 // the installable published release and tracks the upstream GitHub release.
@@ -103,15 +109,126 @@ function installedVersion(pkg) {
   }
 }
 
-function latestVersion(pkg) {
-  // npm view hits the registry; may throw on network failure (handled by caller).
-  const out = execFileSync('npm', ['view', pkg, 'version'], {
+function runNpm(args, timeout = 300000) {
+  return execFileSync('npm', args, {
     cwd: SKILL_DIR,
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-    timeout: 30000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout,
   })
-  return out.trim()
+}
+
+const REDACTED = '[REDACTED]'
+
+/** Remove credentials from text that goes to update.log. */
+export function redactSecrets(text) {
+  return String(text)
+    // scheme://user:password@host
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, `$1${REDACTED}@`)
+    .replace(/\b(authorization\s*[:=]\s*)(?:(?:bearer|basic)\s+)?\S+/gi, `$1${REDACTED}`)
+    .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`)
+    // .npmrc style (`//host/:_authToken=...`), env style and query parameters
+    .replace(
+      /(_auth(?:token)?|passw(?:or)?d|token|secret|api[_-]?key|otp|signature|credentials?)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&|,;]+)/gi,
+      `$1$2${REDACTED}`)
+    .replace(/\b(?:npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, REDACTED)
+}
+
+const STDERR_LOG_LINES = 8
+const STDERR_LOG_CHARS = 1000
+
+/**
+ * One log line for a failed npm call: how it ended (error code such as
+ * ETIMEDOUT, exit status, signal) and the first lines of its stderr with
+ * credentials removed. npm prints nothing when a signal stops it, so the
+ * status and signal are what tell a kill from an npm error.
+ */
+export function describeNpmFailure(error) {
+  const ended = []
+  if (typeof error?.code === 'string') ended.push(error.code)
+  if (typeof error?.status === 'number') ended.push(`exit ${error.status}`)
+  if (error?.signal) ended.push(`signal ${error.signal}`)
+  if (ended.length === 0) ended.push(String(error?.message ?? error).split('\n')[0])
+  const lines = String(error?.stderr ?? '')
+    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[\x00-\x1f\x7f]/g, ' ').trim())
+    .filter(Boolean)
+  const npmLines = lines.filter((line) => /^npm (?:error|ERR!)/i.test(line))
+  const picked = npmLines.length > 0 ? npmLines : lines
+  const how = redactSecrets(ended.join(', '))
+  if (picked.length === 0) return `${how}; no stderr output`
+  let excerpt = redactSecrets(picked.slice(0, STDERR_LOG_LINES).join(' | '))
+  if (excerpt.length > STDERR_LOG_CHARS) excerpt = `${excerpt.slice(0, STDERR_LOG_CHARS)}…`
+  const more = picked.length > STDERR_LOG_LINES
+    ? ` (+${picked.length - STDERR_LOG_LINES} more lines)`
+    : ''
+  return `${how}; stderr: ${excerpt}${more}`
+}
+
+/**
+ * True when npm was stopped by a signal this script did not send (its own
+ * timeout reports ETIMEDOUT). Session shutdown signals the whole process
+ * group, so this process is then most likely being terminated as well: its
+ * HUP/INT/TERM handler only runs once the synchronous work returns. Starting
+ * `npm ci` at that point gets it killed while it is deleting node_modules.
+ */
+function stoppedBySignal(error) {
+  return Boolean(error?.signal) && error?.code !== 'ETIMEDOUT'
+}
+
+/**
+ * Compare node_modules with package-lock.json. Returns one entry per package
+ * the lock requires (and per update target) whose package.json is missing,
+ * unreadable, or of another version. Reads only; takes no lock.
+ *
+ * Optional, dev and peer entries are not checked: npm may legitimately leave
+ * them out (platform-specific builds, `npm ci --omit=dev`).
+ */
+export function findDependencyDamage(skillDir = SKILL_DIR) {
+  const damage = []
+  const check = (rel, expected) => {
+    let version
+    try {
+      version = JSON.parse(readFileSync(join(skillDir, rel, 'package.json'), 'utf8')).version
+    } catch {
+      damage.push(`${rel} (package.json missing or unreadable)`)
+      return
+    }
+    if (expected !== undefined && version !== expected) {
+      damage.push(`${rel} (installed ${version ?? 'unknown'}, lock ${expected})`)
+    }
+  }
+  let packages = null
+  try {
+    packages = JSON.parse(readFileSync(join(skillDir, 'package-lock.json'), 'utf8')).packages
+  } catch {
+    /* without a readable lock only the update targets can be checked */
+  }
+  const checked = new Set()
+  if (packages && typeof packages === 'object') {
+    for (const [rel, entry] of Object.entries(packages)) {
+      if (!rel.startsWith('node_modules/') || rel.split('/').includes('..')) continue
+      if (!entry || typeof entry.version !== 'string') continue
+      if (entry.link || entry.optional || entry.dev || entry.devOptional || entry.peer) continue
+      checked.add(rel)
+      check(rel, entry.version)
+    }
+  }
+  for (const pkg of TARGETS) {
+    if (!checked.has(`node_modules/${pkg}`)) check(`node_modules/${pkg}`)
+  }
+  return damage
+}
+
+function summarizeDamage(damage) {
+  const shown = damage.slice(0, 5).join(', ')
+  return damage.length > 5 ? `${shown}, +${damage.length - 5} more` : shown
+}
+
+function latestVersion(pkg) {
+  // npm view hits the registry; may throw on network failure (handled by caller).
+  return runNpm(['view', pkg, 'version'], 30000).trim()
 }
 
 export function acquireLock(lockFile = LOCK_FILE) {
@@ -357,18 +474,128 @@ function clearUpdateInProgress() {
   }
 }
 
+function readMarker() {
+  try {
+    const marker = JSON.parse(readFileSync(IN_PROGRESS_FILE, 'utf8'))
+    return marker && typeof marker === 'object' ? marker : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * From here the marker stands for "node_modules must be reinstalled from the
+ * current lock". Written before `npm ci` starts, so a kill during the
+ * reinstall is picked up by the next start.
+ */
+function markReinstallPending() {
+  ensureLogDir()
+  writeFileSync(IN_PROGRESS_FILE, JSON.stringify({
+    pid: process.pid,
+    state: 'reinstall',
+    startedAt: new Date().toISOString(),
+  }))
+}
+
+/**
+ * A reinstall failed: keep the marker so the next attempt still happens, and
+ * give it the failure backoff. Without the time the marker would bypass the
+ * throttle and retry on every session start.
+ */
+function deferReinstall() {
+  try {
+    ensureLogDir()
+    writeFileSync(IN_PROGRESS_FILE, JSON.stringify({
+      pid: process.pid,
+      state: 'reinstall',
+      failedAt: new Date().toISOString(),
+      retryAfter: Date.now() + BACKOFF_MS,
+    }))
+  } catch (error) {
+    log(`could not record the pending reinstall: ${error?.message ?? error}`)
+  }
+}
+
+/**
+ * Whether the marker is due while the registry check is throttled. A marker
+ * left by an interrupted run has no retry time and is always due; one left by
+ * a failed reinstall waits for its backoff. A retry time further away than
+ * the backoff (clock change) is ignored.
+ */
+function recoveryDue() {
+  if (!existsSync(IN_PROGRESS_FILE)) return false
+  if (force) return true
+  const retryAfter = Number(readMarker().retryAfter)
+  const now = Date.now()
+  return !(Number.isFinite(retryAfter) && now < retryAfter && retryAfter <= now + BACKOFF_MS)
+}
+
 function runTestGate() {
-  execFileSync('npm', ['test'], {
-    cwd: SKILL_DIR,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 300000,
-  })
+  runNpm(['test'])
+}
+
+/**
+ * Reinstall node_modules from the current lock. Returns true on success; on
+ * failure the marker is left behind for the next start.
+ */
+function reinstallFromLock(label) {
+  try {
+    markReinstallPending()
+    // `npm ci` installs strictly from the lockfile, so node_modules ends up
+    // matching it with no partial-upgrade drift. --ignore-scripts as for
+    // updates: lifecycle scripts of dependencies never run.
+    runNpm(['ci', '--ignore-scripts'])
+    return true
+  } catch (error) {
+    if (stoppedBySignal(error)) {
+      // Not a failure of this lockfile: retry on the next start, no backoff.
+      log(`${label} npm ci 中断: ${describeNpmFailure(error)} — will retry on the next start`)
+    } else {
+      log(`${label} npm ci 失敗: ${describeNpmFailure(error)} — will retry after the backoff; manual fix may be needed`)
+      deferReinstall()
+    }
+    return false
+  }
+}
+
+/**
+ * Reinstall missing or damaged dependencies from the current lock and verify
+ * them with the test suite. Caller holds the lock.
+ */
+function repairDependencies() {
+  if (!reinstallFromLock('repair')) return false
+  try {
+    runTestGate()
+  } catch (error) {
+    if (stoppedBySignal(error)) {
+      log(`npm test 中断 after reinstall: ${describeNpmFailure(error)} — will retry on the next start`)
+    } else {
+      log(`npm test FAIL after reinstall: ${describeNpmFailure(error)}`)
+      deferReinstall()
+    }
+    return false
+  }
+  const remaining = findDependencyDamage()
+  if (remaining.length > 0) {
+    log(`dependencies still missing or damaged after reinstall: ${summarizeDamage(remaining)}`)
+    deferReinstall()
+    return false
+  }
+  clearUpdateInProgress()
+  log('repair complete: dependencies reinstalled from package-lock.json (tests pass)')
+  return true
 }
 
 function recoverInterruptedUpdate() {
   if (!existsSync(IN_PROGRESS_FILE)) return true
   const backups = existingBackups()
+  if (backups.length === 0 && readMarker().state === 'reinstall') {
+    // An earlier reinstall (rollback or repair) failed or was interrupted.
+    // The kit clears this marker when its own `npm ci` succeeds, so while it
+    // is here node_modules is not known to match the lock.
+    log('found unfinished dependency reinstall; reinstalling from package-lock.json')
+    return repairDependencies()
+  }
   log('found interrupted dependency update; re-running test gate')
   try {
     runTestGate()
@@ -377,9 +604,12 @@ function recoverInterruptedUpdate() {
     log('interrupted update accepted: tests pass')
     return true
   } catch (error) {
-    log(`interrupted update failed tests — rolling back. (${error?.message ?? 'tests failed'})`)
+    if (stoppedBySignal(error)) {
+      log(`interrupted update: test gate stopped (${describeNpmFailure(error)}) — will re-test on the next start`)
+      return false
+    }
+    log(`interrupted update failed tests — rolling back. (${describeNpmFailure(error)})`)
     rollback(backups)
-    clearUpdateInProgress()
     return false
   }
 }
@@ -421,8 +651,10 @@ function main() {
   // found no marker can still stamp 24h after another run's apply phase left
   // one (that run can be killed between this run's marker check and its
   // stamp). Checking the marker first makes the next start recover it anyway.
+  // A marker kept by a failed reinstall carries its own retry time, so it
+  // bypasses the throttle only once the failure backoff has passed.
   const isThrottled = throttled()
-  if (isThrottled && !existsSync(IN_PROGRESS_FILE)) return 0
+  if (isThrottled && !recoveryDue()) return 0
   let lockToken = null
   const removeLockSignalHandlers = installLockSignalHandlers(() => lockToken)
   const dropLock = () => {
@@ -468,6 +700,34 @@ function main() {
     // `npm view` stayed behind when the process was killed there, and then
     // blocked every later kit update.
     log('check start')
+    // Missing or damaged dependencies come first: every target would read as
+    // "not installed", nothing would be updated, and the run used to stamp a
+    // clean 24h. The comparison with the lock runs unlocked like the registry
+    // check; the reinstall takes the lock and decides again from what is
+    // there by then (a kit setup may have reinstalled in the meantime).
+    if (findDependencyDamage().length > 0) {
+      lockToken = acquireLock()
+      if (!lockToken) {
+        // The damage belongs to the lock holder; a stamp here would hide it.
+        log('skip: another update run is active (lock held)')
+        completed = false
+        return 0
+      }
+      completed = true
+      if (!recoverInterruptedUpdate()) {
+        outcome = 'failed'
+        return 1
+      }
+      const damage = findDependencyDamage()
+      if (damage.length > 0) {
+        log(`dependencies missing or damaged: ${summarizeDamage(damage)} — reinstalling from package-lock.json`)
+        if (!repairDependencies()) {
+          outcome = 'failed'
+          return 1
+        }
+      }
+      dropLock()
+    }
     const check = checkForUpdates()
     if (check.failed) outcome = 'failed'
     completed = true
@@ -517,17 +777,17 @@ function main() {
     try {
       // --ignore-scripts: never run lifecycle scripts of newly resolved deps;
       // the test gate only catches broken behavior, not malicious install hooks.
-      execFileSync('npm', ['install', '--ignore-scripts', ...specs], {
-        cwd: SKILL_DIR,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 300000,
-      })
+      runNpm(['install', '--ignore-scripts', ...specs])
     } catch (error) {
-      log(`npm install 失敗: ${error?.message ?? error} — rolling back`)
       outcome = 'failed'
+      if (stoppedBySignal(error)) {
+        // Leave the marker and the backups: the next start re-tests and, if
+        // needed, rolls back, exactly as for a run killed at this point.
+        log(`npm install 中断: ${describeNpmFailure(error)} — leaving the update for recovery on the next start`)
+        return 1
+      }
+      log(`npm install 失敗: ${describeNpmFailure(error)} — rolling back`)
       rollback(backups)
-      clearUpdateInProgress()
       return 1
     }
 
@@ -535,10 +795,13 @@ function main() {
     try {
       runTestGate()
     } catch (error) {
-      log(`npm test FAIL after update — rolling back. (${error?.message ?? 'tests failed'})`)
       outcome = 'failed'
+      if (stoppedBySignal(error)) {
+        log(`npm test 中断 after update: ${describeNpmFailure(error)} — leaving the update for recovery on the next start`)
+        return 1
+      }
+      log(`npm test FAIL after update — rolling back. (${describeNpmFailure(error)})`)
       rollback(backups)
-      clearUpdateInProgress()
       return 1
     }
 
@@ -588,14 +851,17 @@ function checkForUpdates() {
   for (const pkg of TARGETS) {
     const installed = installedVersion(pkg)
     if (!installed) {
+      // The damage check reinstalls a missing target before this point, so
+      // this is a state it could not see. Never count it as up-to-date.
       log(`${pkg}: not installed, skipping`)
+      failed = true
       continue
     }
     let latest
     try {
       latest = latestVersion(pkg)
     } catch (error) {
-      log(`${pkg}: 最新版の取得に失敗 (${error?.message ?? error}) — skip`)
+      log(`${pkg}: 最新版の取得に失敗 (${describeNpmFailure(error)}) — skip`)
       failed = true // a target could not be checked -> retry sooner
       continue
     }
@@ -609,6 +875,10 @@ function checkForUpdates() {
   return { updates, failed }
 }
 
+/**
+ * Restore the manifests and reinstall. Returns true when node_modules matches
+ * the restored lock again; otherwise the marker stays for the next start.
+ */
 function rollback(backups) {
   for (const f of backups) {
     try {
@@ -620,17 +890,13 @@ function rollback(backups) {
   }
   // `npm ci` reinstalls strictly from the restored lockfile, guaranteeing
   // node_modules matches the previous versions (no partial-upgrade drift).
-  try {
-    execFileSync('npm', ['ci', '--ignore-scripts'], {
-      cwd: SKILL_DIR,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 300000,
-    })
-    log('rollback complete: dependencies restored to previous versions (npm ci)')
-  } catch (error) {
-    log(`rollback npm ci 失敗: ${error?.message ?? error} — manual fix may be needed`)
-  }
+  // The backups are gone once restored, so a failed reinstall keeps the
+  // marker: clearing it here left a half-deleted node_modules that no later
+  // run recovered.
+  if (!reinstallFromLock('rollback')) return false
+  clearUpdateInProgress()
+  log('rollback complete: dependencies restored to previous versions (npm ci)')
+  return true
 }
 
 if (process.argv[1]
