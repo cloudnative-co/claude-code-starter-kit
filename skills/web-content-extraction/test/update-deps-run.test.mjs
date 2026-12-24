@@ -23,6 +23,12 @@ import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import {
+  describeNpmFailure,
+  findDependencyDamage,
+  redactSecrets,
+} from '../scripts/update-deps.mjs'
+
 const updaterPath = fileURLToPath(new URL('../scripts/update-deps.mjs', import.meta.url))
 const TARGETS = ['defuddle', 'jsdom', 'pdfjs-dist', 'undici']
 
@@ -66,6 +72,30 @@ case "$1" in
       printf '{"pid":1,"specs":[]}' > "$skill/logs/.update-in-progress"
     fi
     printf '%s\\n' "$FAKE_NPM_LATEST"
+    ;;
+  install)
+    if [ -n "\${FAKE_NPM_INSTALL_STDERR:-}" ]; then
+      printf '%s\\n' "$FAKE_NPM_INSTALL_STDERR" >&2
+    fi
+    # Stopped by a signal, as when the session that started the hook ends.
+    if [ -n "\${FAKE_NPM_INSTALL_SIGNAL:-}" ]; then kill -TERM $$; sleep 5; fi
+    exit "\${FAKE_NPM_INSTALL_RC:-0}"
+    ;;
+  ci)
+    # Like the real one, start by deleting what is installed. A failing run
+    # stops there and leaves the package directories without their files.
+    for pkg in $FAKE_NPM_TARGETS; do rm -f "$skill/node_modules/$pkg/package.json"; done
+    if [ -n "\${FAKE_NPM_CI_STDERR:-}" ]; then
+      printf '%s\\n' "$FAKE_NPM_CI_STDERR" >&2
+    fi
+    if [ "\${FAKE_NPM_CI_RC:-0}" != 0 ]; then exit "$FAKE_NPM_CI_RC"; fi
+    if [ -z "\${FAKE_NPM_CI_INCOMPLETE:-}" ]; then
+      for pkg in $FAKE_NPM_TARGETS; do
+        mkdir -p "$skill/node_modules/$pkg"
+        printf '{"version":"%s"}\\n' "\${FAKE_NPM_CI_VERSION:-1.0.0}" \\
+          > "$skill/node_modules/$pkg/package.json"
+      done
+    fi
     ;;
   test)
     exit "\${FAKE_NPM_TEST_RC:-0}"
@@ -113,8 +143,29 @@ function makeFixture(t, { installed = '1.0.0' } = {}) {
         FAKE_NPM_SKILL: skill,
         FAKE_NPM_TRACE: trace,
         FAKE_NPM_LATEST: '1.0.0',
+        FAKE_NPM_TARGETS: TARGETS.join(' '),
         ...extra,
       }
+    },
+    installed(pkg) {
+      try {
+        return JSON.parse(
+          readFileSync(join(skill, 'node_modules', pkg, 'package.json'), 'utf8')).version
+      } catch {
+        return null
+      }
+    },
+    // What a failed `npm ci` left on the reported machine: the package
+    // directories are still there, their package.json files are not.
+    breakInstall() {
+      for (const pkg of TARGETS) rmSync(join(skill, 'node_modules', pkg, 'package.json'))
+    },
+    runThrottled(extra) {
+      return spawnSync(process.execPath, [updater], {
+        encoding: 'utf8',
+        env: this.env(extra),
+        timeout: RUN_TIMEOUT_MS,
+      })
     },
     traceLines() {
       return existsSync(trace)
@@ -313,4 +364,263 @@ test('a throttled start without a marker does nothing', { skip }, (t) => {
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(fixture.traceLines(), [])
   assert.equal(existsSync(fixture.lock), false)
+})
+
+// --- Missing or damaged dependencies -------------------------------------
+//
+// Reported failure: `npm install` failed, the rollback's `npm ci` failed too
+// and left node_modules without its files. The run cleared its marker, and
+// every later run logged "not installed, skipping" for each target, then
+// "all dependencies up-to-date" and "run outcome: ok" with a 24h stamp.
+
+const HOUR_MS = 60 * 60 * 1000
+
+function stampDelay(fixture) {
+  return Number(readFileSync(fixture.stamp, 'utf8')) - Date.now()
+}
+
+function expireBackoff(fixture) {
+  const past = Date.now() - 1000
+  writeFileSync(fixture.stamp, String(past))
+  const marker = JSON.parse(readFileSync(fixture.marker, 'utf8'))
+  writeFileSync(fixture.marker, JSON.stringify({ ...marker, retryAfter: past }))
+}
+
+test('a failed rollback is not recorded as ok and is repaired on a later run', { skip }, (t) => {
+  const fixture = makeFixture(t)
+  const failed = run(fixture, {
+    FAKE_NPM_LATEST: '2.0.0',
+    FAKE_NPM_INSTALL_RC: '1',
+    FAKE_NPM_INSTALL_STDERR: 'npm error code E401\nnpm error //registry.example/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789',
+    FAKE_NPM_CI_RC: '1',
+    FAKE_NPM_CI_STDERR: 'npm error code ENOTEMPTY\nnpm error syscall rename',
+  })
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.deepEqual(fixture.traceLines(), [
+    ...TARGETS.map(() => 'view unlocked'),
+    'install locked',
+    'ci locked',
+  ])
+  for (const pkg of TARGETS) assert.equal(fixture.installed(pkg), null)
+  // The reason npm gave is in the log; the credential is not.
+  assert.match(fixture.log(), /npm install 失敗: exit 1; stderr: npm error code E401/)
+  assert.match(fixture.log(), /rollback npm ci 失敗: exit 1; stderr: npm error code ENOTEMPTY \| npm error syscall rename/)
+  assert.doesNotMatch(fixture.log(), /npm_abcdefghijklmnopqrstuvwxyz0123456789/)
+  assert.match(fixture.log(), /run outcome: failed/)
+  // The marker survives the failed rollback and the retry is an hour away.
+  assert.equal(existsSync(fixture.marker), true)
+  assert.equal(existsSync(fixture.lock), false)
+  assert.ok(stampDelay(fixture) > 0 && stampDelay(fixture) <= HOUR_MS)
+
+  // Inside the backoff a new session start leaves it alone.
+  const early = fixture.runThrottled()
+  assert.equal(early.status, 0, early.stderr)
+  assert.equal(fixture.traceLines().length, TARGETS.length + 2)
+
+  // Once it has passed, the next start reinstalls from the lock and tests.
+  expireBackoff(fixture)
+  const before = fixture.log().length
+  const repaired = fixture.runThrottled()
+  assert.equal(repaired.status, 0, repaired.stderr)
+  assert.deepEqual(fixture.traceLines().slice(TARGETS.length + 2), [
+    'ci locked',
+    'test locked',
+    ...TARGETS.map(() => 'view unlocked'),
+  ])
+  const log = fixture.log().slice(before)
+  assert.match(log, /repair complete: dependencies reinstalled from package-lock\.json \(tests pass\)/)
+  assert.doesNotMatch(log, /not installed/)
+  assert.match(log, /run outcome: ok/)
+  for (const pkg of TARGETS) assert.equal(fixture.installed(pkg), '1.0.0')
+  assert.equal(existsSync(fixture.marker), false)
+  assert.equal(existsSync(fixture.lock), false)
+})
+
+test('dependencies already damaged with no marker are reinstalled under the lock', { skip }, (t) => {
+  // An install the old updater broke: no marker, no backups, files gone.
+  const fixture = makeFixture(t)
+  fixture.breakInstall()
+  const result = run(fixture)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(fixture.traceLines(), [
+    'ci locked',
+    'test locked',
+    ...TARGETS.map(() => 'view unlocked'),
+  ])
+  assert.match(fixture.log(), /dependencies missing or damaged: node_modules\/defuddle \(package\.json missing or unreadable\)/)
+  assert.match(fixture.log(), /repair complete/)
+  assert.doesNotMatch(fixture.log(), /not installed/)
+  assert.match(fixture.log(), /run outcome: ok/)
+  for (const pkg of TARGETS) assert.equal(fixture.installed(pkg), '1.0.0')
+  assert.equal(existsSync(fixture.marker), false)
+  assert.equal(existsSync(fixture.lock), false)
+})
+
+test('a repair that fails is recorded as failed and retried after the backoff', { skip }, (t) => {
+  const fixture = makeFixture(t)
+  fixture.breakInstall()
+  const result = run(fixture, { FAKE_NPM_CI_RC: '1', FAKE_NPM_CI_STDERR: 'npm error network down' })
+  assert.equal(result.status, 1, result.stderr)
+  assert.deepEqual(fixture.traceLines(), ['ci locked'])
+  assert.match(fixture.log(), /repair npm ci 失敗: exit 1; stderr: npm error network down/)
+  assert.match(fixture.log(), /run outcome: failed/)
+  assert.doesNotMatch(fixture.log(), /all dependencies up-to-date/)
+  assert.ok(stampDelay(fixture) > 0 && stampDelay(fixture) <= HOUR_MS)
+  assert.equal(existsSync(fixture.marker), true)
+  assert.equal(existsSync(fixture.lock), false)
+
+  const early = fixture.runThrottled()
+  assert.equal(early.status, 0, early.stderr)
+  assert.deepEqual(fixture.traceLines(), ['ci locked'])
+
+  expireBackoff(fixture)
+  const retried = fixture.runThrottled()
+  assert.equal(retried.status, 0, retried.stderr)
+  assert.deepEqual(fixture.traceLines().slice(1, 3), ['ci locked', 'test locked'])
+  assert.equal(existsSync(fixture.marker), false)
+})
+
+test('a reinstall that the test suite rejects is recorded as failed', { skip }, (t) => {
+  const fixture = makeFixture(t)
+  fixture.breakInstall()
+  const result = run(fixture, { FAKE_NPM_TEST_RC: '1' })
+  assert.equal(result.status, 1, result.stderr)
+  assert.deepEqual(fixture.traceLines(), ['ci locked', 'test locked'])
+  assert.match(fixture.log(), /npm test FAIL after reinstall: exit 1/)
+  assert.match(fixture.log(), /run outcome: failed/)
+  assert.ok(stampDelay(fixture) <= HOUR_MS)
+  assert.equal(existsSync(fixture.marker), true)
+})
+
+test('a reinstall that leaves packages missing is recorded as failed', { skip }, (t) => {
+  const fixture = makeFixture(t)
+  fixture.breakInstall()
+  const result = run(fixture, { FAKE_NPM_CI_INCOMPLETE: '1' })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(fixture.log(), /dependencies still missing or damaged after reinstall/)
+  assert.match(fixture.log(), /run outcome: failed/)
+  assert.equal(existsSync(fixture.marker), true)
+})
+
+test('damaged dependencies are left to the holder of the lock', { skip }, (t) => {
+  const fixture = makeFixture(t)
+  fixture.breakInstall()
+  mkdirSync(fixture.lock, { recursive: true })
+  writeFileSync(join(fixture.lock, 'owner'), 'foreign-owner\n')
+  const result = run(fixture)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(fixture.traceLines(), [])
+  assert.match(fixture.log(), /skip: another update run is active \(lock held\)/)
+  assert.equal(existsSync(fixture.stamp), false)
+  assert.equal(readFileSync(join(fixture.lock, 'owner'), 'utf8'), 'foreign-owner\n')
+})
+
+test('an install stopped by a signal is left for the next start, not rolled back', { skip }, (t) => {
+  // The session ended: npm and this process get the same signal. `npm ci`
+  // started now would be killed while it deletes node_modules.
+  const fixture = makeFixture(t)
+  const stopped = run(fixture, { FAKE_NPM_LATEST: '2.0.0', FAKE_NPM_INSTALL_SIGNAL: '1' })
+  assert.equal(stopped.status, 1, stopped.stderr)
+  assert.deepEqual(fixture.traceLines(), [
+    ...TARGETS.map(() => 'view unlocked'),
+    'install locked',
+  ])
+  assert.match(fixture.log(), /npm install 中断: signal SIGTERM; no stderr output/)
+  assert.match(fixture.log(), /run outcome: failed/)
+  assert.equal(existsSync(fixture.marker), true)
+  assert.equal(existsSync(join(fixture.skill, 'package.json.bak')), true)
+  assert.equal(existsSync(fixture.lock), false)
+
+  // No retry time on this marker: the next start handles it at once.
+  const next = fixture.runThrottled()
+  assert.equal(next.status, 0, next.stderr)
+  assert.deepEqual(fixture.traceLines().slice(TARGETS.length + 1), ['test locked'])
+  assert.match(fixture.log(), /interrupted update accepted: tests pass/)
+  assert.equal(existsSync(fixture.marker), false)
+})
+
+test('a version that differs from the lock counts as damage; optional packages do not', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'wce-update-damage-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const install = (rel, version) => {
+    mkdirSync(join(dir, rel), { recursive: true })
+    writeFileSync(join(dir, rel, 'package.json'), JSON.stringify({ version }))
+  }
+  const packages = { '': { name: 'fixture' } }
+  for (const pkg of TARGETS) {
+    packages[`node_modules/${pkg}`] = { version: '1.0.0' }
+    install(`node_modules/${pkg}`, '1.0.0')
+  }
+  packages['node_modules/jsdom/node_modules/undici'] = { version: '7.0.0' }
+  install('node_modules/jsdom/node_modules/undici', '7.0.0')
+  packages['node_modules/not-for-this-platform'] = { version: '1.0.0', optional: true }
+  packages['node_modules/dev-only'] = { version: '1.0.0', dev: true }
+  writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }))
+  assert.deepEqual(findDependencyDamage(dir), [])
+
+  install('node_modules/undici', '0.9.0')
+  rmSync(join(dir, 'node_modules/jsdom/node_modules/undici/package.json'))
+  assert.deepEqual(findDependencyDamage(dir), [
+    'node_modules/undici (installed 0.9.0, lock 1.0.0)',
+    'node_modules/jsdom/node_modules/undici (package.json missing or unreadable)',
+  ])
+
+  // Without a readable lock the update targets are still checked.
+  rmSync(join(dir, 'package-lock.json'))
+  assert.deepEqual(findDependencyDamage(dir), [])
+  rmSync(join(dir, 'node_modules/defuddle'), { recursive: true })
+  assert.deepEqual(findDependencyDamage(dir), [
+    'node_modules/defuddle (package.json missing or unreadable)',
+  ])
+})
+
+test('the installed dependencies of this skill match its lock', () => {
+  // Guards the check itself: a false report here would make every run
+  // reinstall. This suite is the gate after each reinstall and update.
+  assert.deepEqual(findDependencyDamage(), [])
+})
+
+test('npm failures are described by status, signal and a redacted stderr excerpt', () => {
+  assert.equal(
+    describeNpmFailure({ status: 1, signal: null, stderr: 'npm warn old\nnpm error code E404\nnpm error 404 Not Found\n' }),
+    'exit 1; stderr: npm error code E404 | npm error 404 Not Found')
+  assert.equal(describeNpmFailure({ status: null, signal: 'SIGKILL', stderr: '' }),
+    'signal SIGKILL; no stderr output')
+  assert.equal(describeNpmFailure({ code: 'ETIMEDOUT', status: null, signal: 'SIGTERM', stderr: '' }),
+    'ETIMEDOUT, signal SIGTERM; no stderr output')
+  assert.equal(describeNpmFailure({ code: 'ENOENT', message: 'spawnSync npm ENOENT' }),
+    'ENOENT; no stderr output')
+  // Output that is not npm's own (the test runner) is used as it is.
+  assert.equal(describeNpmFailure({ status: 1, stderr: '\u001b[31mboom\u001b[0m\n' }),
+    'exit 1; stderr: boom')
+  const long = describeNpmFailure({
+    status: 1,
+    stderr: Array.from({ length: 40 }, (_, i) => `npm error line ${i} ${'x'.repeat(200)}`).join('\n'),
+  })
+  assert.match(long, / \(\+32 more lines\)$/)
+  assert.ok(long.length < 1100, String(long.length))
+  assert.doesNotMatch(long, /\n/)
+})
+
+test('credentials are removed from logged npm output', () => {
+  const secrets = [
+    ['npm error //registry.example/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789', 'npm_abcdefghijklmnopqrstuvwxyz0123456789'],
+    ['npm error GET https://alice:hunter2pass@registry.example/pkg', 'hunter2pass'],
+    ['npm error Authorization: Bearer abc.def-ghi_jkl0123', 'abc.def-ghi_jkl0123'],
+    ['npm error header Basic YWxpY2U6aHVudGVyMg==', 'YWxpY2U6aHVudGVyMg=='],
+    ['npm error _auth = "c2VjcmV0OnZhbHVl"', 'c2VjcmV0OnZhbHVl'],
+    ['npm error NPM_TOKEN=s3cr3t-value-1', 's3cr3t-value-1'],
+    ['npm error GET https://registry.example/pkg?access_token=qwertyuiop12', 'qwertyuiop12'],
+    ['npm error password: correcthorse', 'correcthorse'],
+    ['npm error leaked ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
+  ]
+  for (const [line, secret] of secrets) {
+    const logged = describeNpmFailure({ status: 1, stderr: `${line}\n` })
+    assert.equal(logged.includes(secret), false, logged)
+    assert.match(logged, /\[REDACTED\]/)
+  }
+  assert.equal(redactSecrets('npm error code E401'), 'npm error code E401')
+  assert.equal(
+    redactSecrets('npm error 404 Not Found - GET https://registry.npmjs.org/@scope%2fpkg'),
+    'npm error 404 Not Found - GET https://registry.npmjs.org/@scope%2fpkg')
 })

@@ -23,7 +23,8 @@ npm test   # node --test
 - `test/extract-smoke.test.mjs` — **実抽出スモーク（HTML: defuddle+jsdom / PDF: pdfjs）**
 - `test/defuddle-url.test.mjs` — URL 抽出 CLI の exit code 契約
 - `test/update-deps-lock.test.mjs` / `test/update-deps-run.test.mjs` — 依存 updater の lock
-  （取得・解放・奪取しないこと、最新版チェック中は保持しないこと。npm は偽物に差し替え）
+  （取得・解放・奪取しないこと、最新版チェック中は保持しないこと。npm は偽物に差し替え）と、
+  依存の欠損・破損からの復旧（失敗を `ok` と記録しないこと、再試行、ログの秘匿）
 
 DNS非依存・オフラインの決定的テストのみ。
 CI はキットリポジトリの `.github/workflows/skill-web-content-extraction.yml`（Node 22/24 マトリクス）で、`skills/web-content-extraction/**` 変更時に起動する。`~/.claude` へ deploy されたコピーでは CI は走らない。
@@ -102,7 +103,20 @@ CI はキットリポジトリの `.github/workflows/skill-web-content-extractio
   skill が壊れない。
 - **スロットル**: 起動毎の負荷を避けるため **24時間に1回**だけチェック（`logs/.last-update-check`）。
   ただし中断された更新（`logs/.update-in-progress`）があれば、この期間中でも起動時に
-  lock を取得して再テストする（最新版チェックは行わない）。
+  lock を取得して再テストする（最新版チェックは行わない）。チェックや更新、復旧に失敗した
+  実行は `run outcome: failed` と記録し、次のチェックは 1 時間後になる。
+- **依存の欠損・破損からの復旧**: 最新版チェックの前に `node_modules` を `package-lock.json`
+  と照合する。lock が要求するパッケージ（optional / dev / peer を除く）と更新対象 4 つの
+  `package.json` が無い・読めない・版が違う場合は、lock を取得して
+  `npm ci --ignore-scripts` で今の lockfile から入れ直し、`npm test` で確認する。復旧
+  できなかった実行は `ok` と記録しない。ロールバックや復旧の `npm ci` が失敗したときは
+  `logs/.update-in-progress` を残し、1 時間後以降の起動で入れ直しを再試行する（この間隔の
+  あいだは、起動のたびに再試行することはしない）。kit の setup / update の `npm ci` が
+  成功した場合も、この目印は消える。照合するのは `package.json` の有無と版だけで、
+  パッケージ内のほかのファイルの欠損は検出しない。
+- **npm がシグナルで止められた場合**: セッション終了などで `npm install` / `npm test` が
+  シグナルで止まったときは、その場でロールバック（`npm ci`）を始めず、控えと目印を残して
+  終了する。次回起動時に再テストし、必要ならロールバックする。
 - **中断とキット更新が重なった場合**: 更新が中断されたままキットの内容が変わると、kit の
   setup / update は `package.json` / `package-lock.json` をキット同梱の版に戻し、中断前の控え
   （`*.bak`）と中断の目印を `logs/superseded-update.<日時>.<英数字>/` に移す。古い控えで
@@ -117,7 +131,10 @@ CI はキットリポジトリの `.github/workflows/skill-web-content-extractio
   npm を同期実行している間はシグナル処理が npm の終了まで走らないため、その間に強制終了
   されると lock が残り得る。依存 updater 自身は、既存 lock を時刻にかかわらず奪取しない。
 - **非ブロッキング**: `async` 実行なので起動を待たせない。
-- **結果**: すべて `logs/update.log` に記録（通知はログのみ）。
+- **結果**: すべて `logs/update.log` に記録（通知はログのみ）。npm が失敗したときは、
+  終了コード・シグナル・stderr の先頭（`npm error` の行を最大 8 行・1000 文字）を 1 行で
+  残す。URL に埋め込まれた認証情報、`_authToken` / `_auth` / `password` / `token` などの
+  値、`Authorization` ヘッダー、npm・GitHub のトークンは `[REDACTED]` に置き換える。
 
 手動で今すぐ実行（スロットル無視）:
 
