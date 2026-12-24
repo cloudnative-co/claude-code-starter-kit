@@ -126,6 +126,7 @@ STR_WCE_LOCK_HINT_MUTEX="中断された回収処理の目印が残っており�
 STR_WCE_LOCK_QUARANTINE_LEFT="回収中に退避した lock を元の場所に戻せなかったため、確認用に残しました:"
 STR_WCE_LOCK_WAITING="実行中の web-content-extraction 依存更新または kit の setup の終了を待っています"
 STR_WCE_LOCK_RECOVERED="すでに終了したプロセスが残した web-content-extraction の依存 lock を回収しました。"
+STR_WCE_RECOVERY_SUPERSEDED="中断されていた web-content-extraction の依存更新は、キット同梱の版で置き換えました。更新前の package ファイルは次の場所に残しています:"
 STR_WCE_LOCK_UNTOUCHED_NOTE="この実行では starter kit のファイルを変更していません。"
 STR_WCE_LOCK_PARTIAL_NOTE="settings.json と CLAUDE.md はこの実行で処理済みですが、残りの kit ファイルは未処理です。lock を解消してから同じコマンドを再実行すると残りが適用されます。"
 STR_WCE_LOCK_DEPS_NOTE="starter kit のファイルはこの実行で更新済みですが、web-content-extraction の依存インストール（npm ci）と、その後の処理（インストール manifest の書き込み、設定の保存、plugin のセットアップ）は実行されていません。lock を解消してから同じコマンドを再実行してください。"

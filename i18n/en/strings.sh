@@ -128,6 +128,7 @@ STR_WCE_LOCK_HINT_MUTEX="An interrupted recovery left a marker that disables aut
 STR_WCE_LOCK_QUARANTINE_LEFT="A lock that was moved aside during recovery could not be put back and was left for inspection:"
 STR_WCE_LOCK_WAITING="Waiting for a running web-content-extraction dependency update or kit setup to finish"
 STR_WCE_LOCK_RECOVERED="Recovered a web-content-extraction dependency lock left behind by a process that is no longer running."
+STR_WCE_RECOVERY_SUPERSEDED="An interrupted web-content-extraction dependency update was replaced by the kit versions. Its previous package files were kept at:"
 STR_WCE_LOCK_UNTOUCHED_NOTE="No starter-kit file was changed by this run."
 STR_WCE_LOCK_PARTIAL_NOTE="settings.json and CLAUDE.md were already processed by this run; the remaining kit files were not. Resolve the lock and run the same command again to apply the rest."
 STR_WCE_LOCK_DEPS_NOTE="The starter-kit files were already updated by this run, but the web-content-extraction dependency install (npm ci) and the remaining steps (the install manifest, saving the settings, and plugin setup) did not run. Resolve the lock and run the same command again."

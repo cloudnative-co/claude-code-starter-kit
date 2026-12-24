@@ -103,6 +103,11 @@ CI はキットリポジトリの `.github/workflows/skill-web-content-extractio
 - **スロットル**: 起動毎の負荷を避けるため **24時間に1回**だけチェック（`logs/.last-update-check`）。
   ただし中断された更新（`logs/.update-in-progress`）があれば、この期間中でも起動時に
   lock を取得して再テストする（最新版チェックは行わない）。
+- **中断とキット更新が重なった場合**: 更新が中断されたままキットの内容が変わると、kit の
+  setup / update は `package.json` / `package-lock.json` をキット同梱の版に戻し、中断前の控え
+  （`*.bak`）と中断の目印を `logs/superseded-update.<日時>.<英数字>/` に移す。古い控えで
+  キットの修正が巻き戻るのを防ぐためで、控えは手動復旧用に残る（不要なら削除してよい）。
+  キットの内容が変わらない setup / update では、中断した更新はこれまでどおり次回起動時に回復する。
 - **多重実行防止**: ロック（`logs/.update.lock`）で、依存更新の適用（`npm install` /
   `npm test` / ロールバック）・kit の setup / update・`npm ci` を直列化する。最新版チェック
   （`npm view`）の間は保持せず、取得後にインストール済みバージョンを読み直して適用要否を

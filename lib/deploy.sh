@@ -1421,8 +1421,8 @@ refresh_fresh_wce_snapshot_pair() {
 # - Dry-run: logs the matching activation/install action without executing it.
 # Covers fresh, fresh-with-existing, and update paths (called once after deploy).
 # ---------------------------------------------------------------------------
-_WCE_MDM_PACKAGE_SHA256="711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1"
-_WCE_MDM_LOCK_SHA256="60a665b91ae7fc519a67a35f05b61729434485858ccf0111c139906f4b1020e5"
+_WCE_MDM_PACKAGE_SHA256="9e976eb4e98a342756730d6a26972db4b73c589efae5f0335b9b7929f5beedd6"
+_WCE_MDM_LOCK_SHA256="afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341"
 
 _wce_mdm_trust_base() {
   printf '%s' "/Library/Application Support"
@@ -1771,7 +1771,8 @@ _wce_run_non_mdm_npm_ci() { # <skill-dir>
     builtin cd "$skill_dir" \
       && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
         >"$skill_dir/logs/install.log" 2>&1
-  )
+  ) || return $?
+  _wce_recovery_clear_after_install "$skill_dir" || true
 }
 
 maybe_install_web_content_deps() {

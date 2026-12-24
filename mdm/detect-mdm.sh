@@ -3708,7 +3708,7 @@ _mdm_wce_runtime_root() {
   _base="$(_mdm_receipt_trust_base)" || return 1
   _arch="$(_mdm_node_runtime_arch)" || return 1
   printf '%s' \
-    "$_base/ClaudeCodeStarterKit/runtime/web-content-extraction/node-v24.18.0-npm-v11.16.0-darwin-$_arch/711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1-60a665b91ae7fc519a67a35f05b61729434485858ccf0111c139906f4b1020e5"
+    "$_base/ClaudeCodeStarterKit/runtime/web-content-extraction/node-v24.18.0-npm-v11.16.0-darwin-$_arch/9e976eb4e98a342756730d6a26972db4b73c589efae5f0335b9b7929f5beedd6-afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341"
 }
 
 _mdm_wce_runtime_marker_is_valid() { # <runtime-root>
@@ -3722,8 +3722,8 @@ import stat
 import sys
 
 path, arch = sys.argv[1:]
-package_digest = "711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1"
-lock_digest = "60a665b91ae7fc519a67a35f05b61729434485858ccf0111c139906f4b1020e5"
+package_digest = "9e976eb4e98a342756730d6a26972db4b73c589efae5f0335b9b7929f5beedd6"
+lock_digest = "afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341"
 expected = (
     f'{{"arch":"{arch}","lock_sha256":"{lock_digest}",'
     f'"node_version":"v24.18.0","npm_version":"11.16.0",'
@@ -3932,9 +3932,9 @@ _mdm_wce_runtime_tree_is_trusted() { # <runtime-root>
   _mdm_wce_runtime_metadata_is_valid "$_root" || return 1
   _mdm_wce_runtime_marker_is_valid "$_root" || return 1
   [[ "$(_mdm_sha256 "$_root/package.json")" \
-      == 711c13b06916af27f643386615cae616114dc359b7c0463147b4fd607e2912c1 \
+      == 9e976eb4e98a342756730d6a26972db4b73c589efae5f0335b9b7929f5beedd6 \
     && "$(_mdm_sha256 "$_root/package-lock.json")" \
-      == 60a665b91ae7fc519a67a35f05b61729434485858ccf0111c139906f4b1020e5 ]] \
+      == afdf566013943fc539b778cdc4ca67779cee12a4464b2cfe22fbcf00a2a36341 ]] \
     || return 1
   _mdm_artifact_digest tree "$_root" "$_uid" "$_gid" >/dev/null
 }
